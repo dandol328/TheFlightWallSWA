@@ -1,0 +1,36 @@
+{
+  "title": "Flight Wall SWA",
+  "config": {
+    "step": {
+      "user": {
+        "description": "For a local preview, leave both fields blank. A Mini needs FreeBirdWall firmware for direct control. Stock firmware cannot pair here. Broadcasting starts off.",
+        "data": {
+          "url": "Public iCloud calendar link",
+          "host": "FreeBirdWall Mini LAN IPv4 address",
+          "demo": "Replace the saved calendar with the example duty",
+          "pair_again": "Request a new pairing code"
+        },
+        "data_description": {
+          "url": "Paste a webcal:// or https:// iCloud link. Leave blank to keep your current source or start with the example.",
+          "host": "Use a reserved private IP, e.g. 192.168.1.42. Leave blank for preview only. Pair only on a trusted network. The Mini uses unencrypted HTTP."
+        }
+      },
+      "pair": {
+        "description": "Enter the six digits shown on the Mini within two minutes. Restart setup if the code expires. Enabling SWA broadcast later will manage the Sync schedule and message. Existing manual trips or messages will block writes.",
+        "data": {"code": "Pairing code"}
+      }
+    },
+    "error": {
+      "choose_one": "Choose either the example or a new calendar.",
+      "calendar": "Unable to read this calendar. Check the iCloud public sharing link.",
+      "address": "Enter a private IPv4 address without http://, port or path.",
+      "wall_error": "Unable to reach FreeBirdWall. Check the address and firmware.",
+      "pair_again": "Check the code. If it expired, restart pairing."
+    },
+    "abort": {
+      "turn_off": "Turn off SWA broadcast before reconfiguring.",
+      "already_configured": "Flight Wall SWA is already configured.",
+      "reconfigure_successful": "Schedule settings saved."
+    }
+  }
+}
