@@ -24,8 +24,21 @@ class FlightWallSwa extends HTMLElement {
         #slots{display:flex;gap:5px;margin-bottom:14px}i{height:6px;flex:1;border-radius:4px;background:var(--divider-color,#dde3e8)}i.used{background:#269f91}
         #toggle.on{background:#116658}#menu{background:transparent;padding:6px;font-size:21px}
         [hidden]{display:none!important}@media(max-width:700px){.grid{display:block}main{padding:16px 12px}article{padding:15px}h1{font-size:22px}}
+      #settingsButton{margin-left:auto;background:#ffffff20;border:1px solid #ffffff50}
+        #settings{display:block;margin:0}
+        label{display:block;margin:12px 0;font-weight:500}
+        label input{display:block;margin-top:5px;font-weight:400}
+        label input[type=checkbox]{display:inline;width:auto;vertical-align:middle;min-height:0;margin:0 6px 0 0}
+        fieldset{margin:0;padding:0;border:0;min-width:0}
+        #settings h2:not(:first-child){margin-top:18px;padding-top:14px;border-top:1px solid var(--divider-color,#ddd)}
+        #feedback{margin-top:10px;color:var(--primary-text-color)}
+        #feedback.fail{color:var(--error-color,#b33)}
+        #cancel{background:transparent;color:inherit}
+        .rates{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px}
+        .rates label{min-width:0}
+        @media(max-width:700px){.grid.editing{display:flex;flex-direction:column;align-items:stretch}.editing #preferences{order:-1}}
       </style>
-      <header><button id="menu" aria-label="Menu">☰</button>✈ &nbsp; Flight Wall</header>
+      <header><button id="menu" aria-label="Menu">☰</button>✈ &nbsp; Flight Wall<button id="settingsButton" aria-expanded="false" hidden>⚙ Settings</button></header>
       <main>
         <section><div><h1>Flight tracker</h1><p id="status" role="status"></p></div><button id="toggle" hidden></button></section>
         <div class="grid"><div>
@@ -35,9 +48,37 @@ class FlightWallSwa extends HTMLElement {
             <form><input aria-label="Flight number" placeholder="SWA1792 or 1792" maxlength="12" required autocomplete="off"><button>Add flight</button></form>
             <p id="error" role="alert"></p><div id="manual"></div>
           </article>
-        </div><article><div class="bar"><h2>Schedule</h2><small id="source"></small></div><div id="legs"></div></article></div>
+        </div><article id="schedule"><div class="bar"><h2>Schedule</h2><small id="source"></small></div><div id="legs"></div></article>
+        <article id="preferences" hidden>
+          <form id="settings" autocomplete="off">
+            <fieldset>
+              <h2>Shared calendar</h2>
+              <p id="linkState"></p>
+              <label>iCloud calendar link<input id="calendar" type="password" autocomplete="new-password" placeholder="webcal:// or https://"></label>
+              <label id="disconnectRow"><input type="checkbox" id="disconnect">Disconnect calendar and keep manual flights</label>
+              <h2>FlightWall API</h2>
+              <p id="keyState"></p>
+              <label>API key · x-api-key<input id="key" type="password" autocomplete="new-password" placeholder="Enter API key"></label>
+              <label>User ID · x-user-id<input id="user" type="password" autocomplete="new-password" placeholder="Enter user ID"></label>
+              <h2>Request limits</h2>
+              <div class="rates">
+                <label>Request gap (sec)<input required id="interval" type="number" min="1" max="30"></label>
+                <label>Recheck (sec)<input required id="recheck" type="number" min="60" max="3600"></label>
+              </div>
+              <div class="bar"><button id="save">Save settings</button><button type="button" id="cancel">Cancel</button></div>
+            </fieldset>
+            <p id="feedback" role="status"></p>
+          </form>
+        </article></div>
       </main>`;
     this.q = s => root.querySelector(s);
+    this.q("#settingsButton").onclick = () => this.settings(this.q("#preferences").hidden);
+    this.q("#cancel").onclick = () => this.settings(false);
+    this.q("#disconnect").onchange = e => {
+      this.q("#calendar").disabled = e.target.checked;
+      if (e.target.checked) this.q("#calendar").value = "";
+    };
+    this.q("#settings").onsubmit = e => { e.preventDefault(); this.saveSettings(); };
     this.q("#menu").onclick = () => this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true}));
     this.q("#toggle").onclick = () => this.send("switch", this.on ? "turn_off" : "turn_on", "broadcast");
     this.q("form").onsubmit = async event => {
@@ -46,7 +87,56 @@ class FlightWallSwa extends HTMLElement {
       if (await this.send("text","set_value","manual","+" + input.value.trim())) input.value = "";
     };
   }
-  set panel(value) { this.ids = value?.config?.entities; this.render(); }
+  settings(open) {
+    const q = this.q;
+    q("#settings").reset();
+    q("#calendar").disabled = false;
+    q("#feedback").textContent = "";
+    q("#preferences").hidden = !open;
+    q("#schedule").hidden = open;
+    q(".grid").classList.toggle("editing", open);
+    q("#settingsButton").setAttribute("aria-expanded",String(open));
+    q("#settingsButton").textContent = open ? "Close settings" : "⚙ Settings";
+    if (open) {
+      const attr = this.ha.states[this.ids.status]?.attributes;
+      q("#interval").value = attr?.interval ?? this.config.interval ?? 2;
+      q("#recheck").value = attr?.recheck ?? this.config.recheck ?? 600;
+    }
+  }
+  async saveSettings() {
+    if (this.busy || !this.ha.user?.is_admin) return;
+    const q = this.q;
+    const message = q("#feedback");
+    const payload = {
+      type:"flightwall_swa/settings", entry_id:this.config.entry_id,
+      url:q("#calendar").value.trim(), disconnect:q("#disconnect").checked,
+      api_key:q("#key").value.trim(), user_id:q("#user").value.trim(),
+      interval:Number(q("#interval").value), recheck:Number(q("#recheck").value)
+    };
+    message.className = "";
+    message.textContent = "Checking settings…";
+    this.busy = true;
+    this.render();
+    try {
+      const result = await this.ha.callWS(payload);
+      for (const id of ["#calendar","#key","#user"]) q(id).value = "";
+      q("#disconnect").checked = false;
+      q("#calendar").disabled = false;
+      message.textContent = result.reload ? "Saved. Reloading Flight Wall…" : "Settings saved.";
+    } catch (err) {
+      const errors = {
+        calendar:"Check the public iCloud link. The calendar could not be read.",
+        credentials:"Enter both the API key and user ID.",
+        cloud_auth:"FlightWall rejected the credentials. Check both fields.",
+        pause_first:"Turn off broadcast before replacing credentials.",
+        rate_limited:"FlightWall is rate limiting requests. Try again later.",
+        cloud_error:"Could not reach FlightWall. Check the connection and try again."
+      };
+      message.className = "fail";
+      message.textContent = errors[err.code] || "Could not save settings. Check your connection and permissions.";
+    } finally { this.busy = false; this.render(); }
+  }
+  set panel(value) { this.config = value?.config; this.ids = value?.config?.entities; this.render(); }
   set hass(value) { this.ha = value; this.render(); }
   async send(domain, service, key, value) {
     if (this.busy) return false;
@@ -87,7 +177,7 @@ class FlightWallSwa extends HTMLElement {
   render() {
     if (!this.ha || !this.ids) return;
     const state = key => this.ha.states[this.ids[key]];
-    const signature = [state("status"), state("manual"), state("schedule"), state("broadcast"), this.busy, this.ids];
+    const signature = [state("status"), state("manual"), state("schedule"), state("broadcast"), this.busy, this.ids, this.ha.user?.is_admin];
     if (this.last && signature.every((item, i) => item === this.last[i])) return;
     this.last = signature;
     const status = state("status");
@@ -100,6 +190,16 @@ class FlightWallSwa extends HTMLElement {
     const manual = ready ? raw.split(",").filter(Boolean) : [];
     const q = this.q;
     this.on = state("broadcast")?.state === "on";
+    q("#settingsButton").hidden = !this.ha.user?.is_admin;
+    if (q("#settingsButton").hidden && !q("#preferences").hidden) this.settings(false);
+    q("#settingsButton").disabled = q("fieldset").disabled = !!this.busy;
+    const linked = schedule?.source === "icloud" || status?.state === "calendar_error";
+    q("#disconnectRow").hidden = !linked;
+    q("#linkState").textContent = linked ? "Leave blank to keep the saved calendar." : "Paste a public iCloud link to sync flights.";
+    q("#keyState").textContent = this.on ? "Turn off broadcast to replace credentials. Calendar and rate settings are editable now." :
+      this.ids.broadcast ? "Leave either field blank to keep its saved value." : "Enter both credentials to enable manual and calendar tracking.";
+    q("#key").disabled = q("#user").disabled = this.on;
+    if (this.on) q("#key").value = q("#user").value = "";
     const toggle = q("#toggle");
     toggle.hidden = !this.ids.broadcast;
     toggle.disabled = !!this.busy || !["on","off"].includes(state("broadcast")?.state);

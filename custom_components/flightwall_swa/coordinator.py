@@ -15,7 +15,7 @@ from . import DOMAIN
 from .cloud import Cloud, WallError, active, edit_manual
 from .feed import parse_calendar
 from .schedule import Leg
-from .source import demo, download
+from .source import demo, download, feed_url
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -69,6 +69,52 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
         self.hass.config_entries.async_update_entry(
             entry, data={**entry.data, **updates}
         )
+
+    async def update_settings(self, msg):
+        """Validate replacements before updating the entry. Serialize with sync."""
+        async with self._lock:
+            updates = {"interval": msg["interval"], "recheck": msg["recheck"]}
+            key, user = msg["api_key"].strip(), msg["user_id"].strip()
+            link = msg["url"].strip()
+            reload_needed = False
+            if link and msg["disconnect"]:
+                raise WallError("calendar_choice")
+            if key or user:
+                if self.broadcasting:
+                    raise WallError("pause_first")
+                key = key or self.config_entry.data.get("api_key")
+                user = user or self.config_entry.data.get("user_id")
+                if not key or not user or not all(
+                    v.isascii() and v.isprintable() for v in (key, user)
+                ):
+                    raise WallError("credentials")
+                updates.update(cloud=True, api_key=key, user_id=user)
+                client = Cloud(async_get_clientsession(self.hass), updates, self.config_entry.entry_id)
+                await client.request()
+                reload_needed = self.cloud is None
+            if link:
+                try:
+                    updates["url"] = feed_url(link)
+                    legs = await read_calendar(self.hass, updates["url"], dt_util.now())
+                except ValueError:
+                    raise WallError("calendar") from None
+            elif msg["disconnect"]:
+                updates["url"] = ""
+            self._save(**updates)
+            if key or user:
+                self.cloud = client
+            if self.cloud:
+                self.cloud.interval = updates["interval"]
+            if link:
+                self._cache = legs
+                self._next_poll = monotonic() + (60 if self.cloud else 600)
+            if msg["disconnect"]:
+                self._next_poll = 0
+            self._next_check = 0
+        if not reload_needed:
+            await self.async_refresh()
+            self.async_update_listeners()
+        return reload_needed
 
     async def set_manual(self, code):
         async with self._lock:

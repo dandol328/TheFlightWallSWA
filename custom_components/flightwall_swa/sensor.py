@@ -71,4 +71,6 @@ class StatusSensor(CoordinatorEntity, SensorEntity):
             ],
             "active_calendar": list(data.calendar),
             "capacity": 5,
+            "interval": self.coordinator.config_entry.data.get("interval", 2),
+            "recheck": self.coordinator.config_entry.data.get("recheck", 600),
         }

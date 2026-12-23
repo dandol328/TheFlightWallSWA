@@ -133,3 +133,35 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                 )
                 sync.assert_awaited_with(expected)
         self.assertTrue(await self.hass.config_entries.async_unload(result["result"].entry_id))
+
+    async def test_sidebar_settings(self):
+        flow = self.hass.config_entries.flow
+        step = await flow.async_init(DOMAIN, context={"source": "user"})
+        result = await flow.async_configure(step["flow_id"], {})
+        await self.hass.async_block_till_done()
+        entry = result["result"]
+        coordinator = entry.runtime_data
+        msg = dict(interval=4, recheck=180, api_key="test", user_id="test",
+                   url="webcal://p12-caldav.icloud.com/published/2/example", disconnect=False)
+        with (
+            patch("custom_components.flightwall_swa.cloud.Cloud.request", return_value=("r", [])),
+            patch("custom_components.flightwall_swa.coordinator.read_calendar", return_value=[]),
+        ):
+            self.assertTrue(await coordinator.update_settings(msg))
+        self.assertTrue(entry.data["url"].startswith("https://"))
+        with patch("custom_components.flightwall_swa.coordinator.read_calendar", return_value=[]):
+            await self.hass.config_entries.async_reload(entry.entry_id)
+            await self.hass.async_block_till_done()
+        coordinator = entry.runtime_data
+        with patch("custom_components.flightwall_swa.coordinator.read_calendar", return_value=[]):
+            await coordinator.set_manual("+854")
+        original = dict(entry.data)
+        from custom_components.flightwall_swa.cloud import WallError
+        with self.assertRaisesRegex(WallError, "calendar"):
+            await coordinator.update_settings(dict(msg, api_key="", user_id="", url="invalid"))
+        self.assertEqual(entry.data, original)
+        await coordinator.update_settings(dict(msg, api_key="", user_id="", url="", disconnect=True))
+        self.assertEqual(entry.data["manual"], "SWA854")
+        self.assertEqual(entry.data["url"], "")
+        self.assertEqual(entry.data["api_key"], "test")
+        self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))

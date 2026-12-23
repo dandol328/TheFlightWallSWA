@@ -23,17 +23,26 @@ See the [Home Assistant Marketplace guide](https://www.home-assistant.io/integra
 
 ## Factory Mini quick start
 
-1. Choose **Use factory FlightWall cloud** in setup or Reconfigure. Turn off **SWA broadcast** before changing settings. No firmware changes are needed.
+1. Choose **Use factory FlightWall cloud** in setup or Reconfigure. Pause broadcasting before using Reconfigure. No firmware changes are needed.
 2. Enter your public iCloud duty calendar link or keep the saved one. With no calendar, the schedule sensor previews sample data but the cloud client only sends manual flights.
 3. Enter the paired app’s `x-api-key` and `x-user-id` from a successful `GET /v3/configuration` request. Keep these private. HA stores credentials in its config entry. Protect backups and never commit exports. Setup checks access with a read. Blank credentials reuse saved values during reconfiguration.
 4. Open **Flight Wall** in the Home Assistant sidebar. After upgrading, restart HA and reload the browser. Turn **Broadcast** on to sync both calendar and manual flights.
+
+### Sidebar settings
+
+Open **Flight Wall → Settings** as a Home Assistant administrator. On phones, scroll down from the settings form to manage manual flights.
+
+- Paste a replacement public iCloud link or select **Disconnect calendar and keep manual flights**. You can do this while broadcasting. A new link must pass validation before it replaces the saved calendar.
+- To connect a Mini from preview mode, enter both the API key and user ID. The integration reloads after the first connection. To change paired credentials later, turn broadcast off first, save and turn broadcast on again.
+- Adjust the minimum request gap and unchanged-list recheck in seconds. Select **Save settings**. Blank credential and link fields preserve their saved values. Stored secrets are never sent back to the form.
+- Select **Close settings** to see the schedule again. Manual additions and removals take effect independently of the settings form.
 
 ### Manage flights in the sidebar
 
 - Enter a number like `1792`, `WN1792` or `SWA1792` and select **Add flight**. For other airlines use an operating callsign. Repeat for additional flights without pausing calendar sync.
 - **Remove** releases only the manual selection. A flight also requested by the calendar or the phone app stays tracked. Manual selections persist across restarts.
 - **Last confirmed flights** shows the most recent cloud list, its sources and slots used. Check **Waiting** for selections without a confirmed slot. **Schedule** shows up to 20 current and future legs with airport-local times. The panel does not confirm aircraft position or physical display.
-- When paused, edits stay in HA until you resume. During a calendar outage changes wait for recovery. In preview mode add cloud credentials under **Reconfigure** to enable controls.
+- When paused, edits stay in HA until you resume. During a calendar outage changes wait for recovery. In preview mode add cloud credentials under **Settings** to enable controls.
 
 ### Automations
 
@@ -62,7 +71,7 @@ data:
 
 ### Connect iCloud
 
-Open the integration's **⋮ → Reconfigure** menu and enter your public iCloud Calendar link. Use a dedicated duty calendar. Supported links look like `webcal://pXX-caldav.icloud.com/published/2/…` or the HTTPS equivalent. Leave cloud off for preview only. You can return to the demo in Reconfigure.
+Open **Flight Wall → Settings** and enter your public iCloud Calendar link. Use a dedicated duty calendar. Supported links look like `webcal://pXX-caldav.icloud.com/published/2/…` or the HTTPS equivalent. Leave cloud off for preview only. You can return to the demo in Reconfigure.
 
 Anyone with a public calendar URL can read it. Enter the URL only in HA. Protect your HA configuration, backups and history. HA stores the link and cloud credentials in the configuration entry.
 
