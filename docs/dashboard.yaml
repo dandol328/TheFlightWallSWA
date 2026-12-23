@@ -1,0 +1,17 @@
+type: markdown
+title: Southwest schedule
+content: |-
+  {% set legs = state_attr('sensor.swa_schedule', 'legs') %}
+  {% if state_attr('sensor.swa_schedule', 'source') == 'demo' %}**Demo duty** · {% endif %}Wall · {{ states('sensor.swa_wall_status') }}
+
+  {% if not has_value('sensor.swa_schedule') %}
+  Schedule unavailable
+  {% elif not legs %}
+  No upcoming flights
+  {% else %}
+  | Date | Flight | Departure | Arrival |
+  | :--- | :--- | :--- | :--- |
+  {% for leg in legs[:5] -%}
+  | {{ leg.departure[5:10] }} | **{{ leg.flight }}** | {{ leg.origin }} {{ leg.departure[11:16] }} {{ leg.departure_zone }} | {{ leg.destination }} {{ leg.arrival[11:16] }} {{ leg.arrival_zone }} |
+  {% endfor %}
+  {% endif %}

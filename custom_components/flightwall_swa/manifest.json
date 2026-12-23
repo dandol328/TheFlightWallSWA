@@ -1,0 +1,12 @@
+{
+  "domain": "flightwall_swa",
+  "name": "Flight Wall SWA",
+  "codeowners": ["@dandol328"],
+  "config_flow": true,
+  "documentation": "https://github.com/dandol328/TheFlightWallSWA",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "requirements": ["icalendar==6.3.1", "recurring-ical-events==3.10.3"],
+  "single_config_entry": true,
+  "version": "0.2.0"
+}
