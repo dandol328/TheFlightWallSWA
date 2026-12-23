@@ -61,3 +61,14 @@ class StatusSensor(CoordinatorEntity, SensorEntity):
     @property
     def native_value(self):
         return self.coordinator.data.status
+
+    @property
+    def extra_state_attributes(self):
+        data = self.coordinator.data
+        return {
+            "tracked": None if data.tracked is None else [
+                {"flight": code, "managed": managed} for code, managed in data.tracked
+            ],
+            "active_calendar": list(data.calendar),
+            "capacity": 5,
+        }

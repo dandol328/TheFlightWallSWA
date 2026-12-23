@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from custom_components.flightwall_swa.cloud import Cloud, WallError, active, normalize
+from custom_components.flightwall_swa.cloud import Cloud, WallError, active, edit_manual, normalize
 
 
 class Tracking(unittest.IsolatedAsyncioTestCase):
@@ -23,6 +23,35 @@ class Tracking(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(normalize(""), "")
         with self.assertRaises(ValueError):
             normalize("bad/url")
+
+    def test_list_edits(self):
+        manual = edit_manual("SWA854", "+WN1792")
+        self.assertEqual(manual, "SWA854,SWA1792")
+        self.assertEqual(edit_manual(manual, "+854"), manual)
+        self.assertEqual(edit_manual(manual, "-WN854"), "SWA1792")
+        self.assertEqual(edit_manual(manual, ""), "")
+        with self.assertRaises(ValueError):
+            edit_manual("1,2,3,4,5", "+6")
+
+    async def test_combined_calendar_and_manual(self):
+        now = datetime.fromisoformat("2026-12-23T12:00Z")
+        leg = SimpleNamespace(departure=now, arrival=now+timedelta(hours=1), number="802")
+        rows = [{"id": "app", "flight_number": "UAL123"}]
+
+        async def backend(method="GET", **kwargs):
+            if method == "PATCH":
+                rows[:] = kwargs["json"]["operations"][0]["value"]
+            return "r", rows.copy()
+
+        self.client.request = AsyncMock(side_effect=backend)
+        await self.client.sync(active([leg], now, "854,1792,802"))
+        self.assertEqual(self.client.tracked, (
+            ("UAL123", False), ("SWA854", True), ("SWA1792", True), ("SWA802", True)
+        ))
+        await self.client.sync(active([leg], now, "1792"))
+        self.assertEqual(self.client.tracked, (
+            ("UAL123", False), ("SWA1792", True), ("SWA802", True)
+        ))
 
     async def test_preserve_cap_and_cleanup(self):
         c = self.client

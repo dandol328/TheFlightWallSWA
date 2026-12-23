@@ -12,7 +12,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from . import DOMAIN
-from .cloud import Cloud, WallError, active
+from .cloud import Cloud, WallError, active, edit_manual
 from .feed import parse_calendar
 from .schedule import Leg
 from .source import demo, download
@@ -24,6 +24,9 @@ _LOGGER = logging.getLogger(__name__)
 class Snapshot:
     legs: list[Leg]
     status: str
+    tracked: tuple[tuple[str, bool], ...] | None = None
+    calendar: tuple[str, ...] = ()
+    manual: str = ""
 
 
 async def read_calendar(hass, url, now):
@@ -69,7 +72,7 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
 
     async def set_manual(self, code):
         async with self._lock:
-            self._save(manual=code)
+            self._save(manual=edit_manual(self.config_entry.data.get("manual"), code))
         await self.async_refresh()
 
     async def set_broadcast(self, enabled):
@@ -81,7 +84,7 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
                     # Always allow the owner to stop future writes.
                     self._save(broadcast=False)
                     self.async_set_updated_data(
-                        Snapshot(self.data.legs, "clear_failed")
+                        Snapshot(self.data.legs, "clear_failed", self.cloud.tracked)
                     )
                     raise HomeAssistantError(
                         f"Broadcast stopped. Check the Mini for saved trips ({exc})."
@@ -102,14 +105,15 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
                 except ValueError:
                     # Do not publish stale or empty data. Keep the switch usable
                     # even if HA restarted during an iCloud outage.
-                    return Snapshot([], "calendar_error")
+                    return Snapshot([], "calendar_error", self.cloud.tracked if self.cloud else None)
                 self._next_poll = monotonic() + (60 if self.cloud else 600)
             return await self._sync(now)
 
     async def _sync(self, now: datetime) -> Snapshot:
         status = "paused" if self.cloud else "preview"
+        data = self.config_entry.data
+        calendar = active(self._cache, now, "") if data.get("url") else []
         if self.cloud and self.broadcasting:
-            data = self.config_entry.data
             codes = active(self._cache if data.get("url") else [], now, data.get("manual"))
             if codes != self._last_codes or monotonic() >= self._next_check:
                 try:
@@ -124,4 +128,7 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
         return Snapshot(
             [leg for leg in self._cache if leg.arrival > now][:20],
             status,
+            self.cloud.tracked if self.cloud else None,
+            tuple(calendar),
+            data.get("manual", ""),
         )

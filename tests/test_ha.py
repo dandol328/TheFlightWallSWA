@@ -99,6 +99,17 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
             await entry.runtime_data.async_refresh()
             self.assertEqual(states.get("sensor.swa_wall_status").state, "synced")
             publish.assert_awaited_once_with(["SWA2048"])
+            for value, expected in [
+                ("+854", ["SWA854", "SWA2048"]),
+                ("+WN1792", ["SWA854", "SWA1792", "SWA2048"]),
+                ("-854", ["SWA1792", "SWA2048"]),
+                ("", ["SWA2048"]),
+            ]:
+                await self.hass.services.async_call(
+                    "text", "set_value",
+                    {"entity_id": "text.swa_manual_flight", "value": value}, blocking=True,
+                )
+                publish.assert_awaited_with(expected)
         self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))
 
     async def test_cloud_manual(self):

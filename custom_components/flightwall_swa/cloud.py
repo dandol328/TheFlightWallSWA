@@ -29,8 +29,32 @@ def normalize(value):
     return code
 
 
+def manual_list(value):
+    codes = [normalize(item) for item in (value or "").split(",")]
+    unique = list(dict.fromkeys(code for code in codes if code))
+    if len(unique) > LIMIT:
+        raise ValueError("Keep up to five manual flights")
+    return unique
+
+
+def edit_manual(current, value):
+    """Accept both complete lists and atomic panel edits."""
+    value = value.strip()
+    if value.startswith(("+", "-")):
+        code = normalize(value[1:])
+        if not code:
+            raise ValueError("Enter a flight number")
+        codes = manual_list(current)
+        if value.startswith("+"):
+            codes.append(code)
+        else:
+            codes = [item for item in codes if item != code]
+        value = ",".join(codes)
+    return ",".join(manual_list(value))
+
+
 def active(legs, now, manual):
-    codes = [manual] if manual else []
+    codes = manual_list(manual)
     for leg in sorted(legs, key=lambda leg: leg.departure):
         if leg.departure <= now < leg.arrival:
             codes.append(normalize(leg.number))
@@ -45,6 +69,7 @@ class Cloud:
         self.interval = data["interval"]
         self.next_request = self.retry = 0
         self.lock = asyncio.Lock()
+        self.tracked = None
 
     def identity(self, code):
         return str(uuid5(NAMESPACE_URL, f"flightwall_swa/{self.owner}/{code}"))
@@ -92,6 +117,7 @@ class Cloud:
 
     async def sync(self, codes):
         rev, rows = await self.request()
+        self.tracked = self.describe(rows)
         owned = {}
         keep = []
         for row in rows:
@@ -126,4 +152,11 @@ class Cloud:
                 (r["id"], r["flight_number"]) for r in keep
             }:
                 raise WallError("save_unconfirmed")
+            self.tracked = self.describe(saved)
         return status
+
+    def describe(self, rows):
+        return tuple(
+            (row["flight_number"].upper(), row["id"] == self.identity(row["flight_number"]))
+            for row in rows
+        )

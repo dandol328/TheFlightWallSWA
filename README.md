@@ -26,21 +26,32 @@ See the [Home Assistant Marketplace guide](https://www.home-assistant.io/integra
 1. Choose **Use factory FlightWall cloud** in setup or Reconfigure. Turn off **SWA broadcast** before changing settings. No firmware changes are needed.
 2. Enter your public iCloud duty calendar link or keep the saved one. With no calendar, the schedule sensor previews sample data but the cloud client only sends manual flights.
 3. Enter the paired app’s `x-api-key` and `x-user-id` from a successful `GET /v3/configuration` request. Keep these private. HA stores credentials in its config entry. Protect backups and never commit exports. Setup checks access with a read. Blank credentials reuse saved values during reconfiguration.
-4. Turn on `switch.swa_broadcast`. Add an Entities card with that switch, `sensor.swa_wall_status`, and `text.swa_manual_flight`. Enter `SWA1792`, `WN1792` or `1792` and submit. Clear the field to release that slot. Other airlines should use operating callsigns. HA submits the identifier directly and does not verify that an aircraft is airborne.
-5. To set the same field in an automation, use
+4. Open **Flight Wall** in the Home Assistant sidebar. After upgrading, restart HA and reload the browser. Turn **Broadcast** on to sync both calendar and manual flights.
+
+### Manage flights in the sidebar
+
+- Enter a number like `1792`, `WN1792` or `SWA1792` and select **Add flight**. For other airlines use an operating callsign. Repeat for additional flights without pausing calendar sync.
+- **Remove** releases only the manual selection. A flight also requested by the calendar or the phone app stays tracked. Manual selections persist across restarts.
+- **Last confirmed flights** shows the most recent cloud list, its sources and slots used. Check **Waiting** for selections without a confirmed slot. **Schedule** shows up to 20 current and future legs with airport-local times. The panel does not confirm aircraft position or physical display.
+- When paused, edits stay in HA until you resume. During a calendar outage changes wait for recovery. In preview mode add cloud credentials under **Reconfigure** to enable controls.
+
+### Automations
+
+Use `text.swa_manual_flight` with `+1792` to add or `-1792` to remove. A plain value such as `854,1792` replaces the entire manual list. An empty string clears manual selections.
+
 
 ```yaml
 action: text.set_value
 target:
   entity_id: text.swa_manual_flight
 data:
-  value: "SWA1792"
+  value: "+SWA1792"
 ```
 
 ### Cloud behavior
 
 - Schedule updates are polling based. HA checks iCloud and evaluates active legs approximately every minute. A leg is active from scheduled departure until scheduled arrival, regardless of delays. Updates to the manual field trigger an immediate refresh. Manual tracking persists across restarts until cleared. Calendar failures suspend changes until recovery.
-- Five unique slots are available. App entries stay first, then the manual field, then active legs in departure order. Matching callsigns share a slot. HA removes only rows identified as its own. Turn off broadcasting before uninstalling to clean up managed rows. Verify in the app if clearing fails.
+- Five unique slots are available. App entries stay first, then manual flights in entry order, then active legs in departure order. Matching callsigns share a slot. HA removes only rows identified as its own. Turn off broadcasting before uninstalling to clean up managed rows. Verify in the app if clearing fails.
 - **Minimum seconds between FlightWall requests** spaces calls by 1–30 seconds (default 2). **Unchanged list recheck** controls background reads from 60 to 3600 seconds (default 600). Changes trigger a fresh read and a revision-checked PATCH only when necessary. A 429 pauses retries for at least 60 seconds using numeric Retry-After or a five-minute fallback.
 - `synced` confirms cloud configuration only. `capacity` means some requests could not fit. `conflict` retries after a concurrent edit. `rate_limited` waits for cooldown. For `cloud_auth` refresh the paired credentials. Check the app for `cloud_error`, `cloud_schema` or `save_unconfirmed`. The unofficial API may change. The calendar URL and duty text stay out of FlightWall requests.
 
