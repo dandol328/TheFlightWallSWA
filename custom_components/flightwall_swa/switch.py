@@ -1,11 +1,11 @@
-"""Explicitly opt in to managing the Mini's Sync schedule."""
+"""Opt in to FlightWall cloud tracking."""
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    if entry.runtime_data.wall:
+    if entry.runtime_data.cloud:
         async_add_entities([BroadcastSwitch(entry.runtime_data)])
 
 

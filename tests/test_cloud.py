@@ -4,8 +4,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from custom_components.flightwall_swa.cloud import Cloud, active, normalize
-from custom_components.flightwall_swa.wall import WallError
+from custom_components.flightwall_swa.cloud import Cloud, WallError, active, normalize
 
 
 class Tracking(unittest.IsolatedAsyncioTestCase):

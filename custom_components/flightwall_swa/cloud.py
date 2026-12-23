@@ -8,10 +8,13 @@ from uuid import NAMESPACE_URL, uuid5
 
 from aiohttp import ClientError, ClientTimeout
 
-from .wall import WallError
 
 URL = "https://api.theflightwall.com/v3/configuration"
 LIMIT = 5
+
+
+class WallError(Exception):
+    """Cloud status safe to expose in Home Assistant."""
 
 
 def normalize(value):

@@ -48,34 +48,6 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(states.get("sensor.swa_schedule").attributes["source"], "demo")
         self.assertIsNone(states.get("switch.swa_broadcast"))
 
-        with patch(
-            "custom_components.flightwall_swa.wall.Mini._request",
-            side_effect=[{"seconds": 120}, {"key": "a" * 64}],
-        ):
-            step = await flow.async_init(
-                DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id}
-            )
-            step = await flow.async_configure(step["flow_id"], {"host": "192.168.1.20"})
-            self.assertEqual(step["step_id"], "pair")
-            result = await flow.async_configure(step["flow_id"], {"code": "001234"})
-            self.assertEqual(result["reason"], "reconfigure_successful")
-            await self.hass.async_block_till_done()
-        self.assertEqual(states.get("switch.swa_broadcast").state, "off")
-        with patch("custom_components.flightwall_swa.wall.Mini.publish") as publish:
-            for service, state, status in [
-                ("turn_on", "on", "synced"),
-                ("turn_off", "off", "paused"),
-            ]:
-                await self.hass.services.async_call(
-                    "switch",
-                    service,
-                    {"entity_id": "switch.swa_broadcast"},
-                    blocking=True,
-                )
-                self.assertEqual(states.get("switch.swa_broadcast").state, state)
-                self.assertEqual(states.get("sensor.swa_wall_status").state, status)
-            self.assertTrue(publish.await_args_list[0].args[0]["legs"])
-            self.assertFalse(publish.await_args_list[1].args[0]["legs"])
         # Reconfigure using an iCloud feed, then simulate failure and recovery
         # after the user enables the switch. A failed read must never clear trips.
         ics = (
@@ -91,9 +63,10 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
             ) as download,
             patch(
                 "custom_components.flightwall_swa.coordinator.dt_util.now",
-                return_value=datetime.fromisoformat("2026-12-21T20:00Z"),
+                return_value=datetime.fromisoformat("2026-12-22T05:00Z"),
             ),
-            patch("custom_components.flightwall_swa.wall.Mini.publish") as publish,
+            patch("custom_components.flightwall_swa.cloud.Cloud.request", return_value=("r", [])),
+            patch("custom_components.flightwall_swa.cloud.Cloud.sync", return_value="synced") as publish,
         ):
             step = await flow.async_init(
                 DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id}
@@ -101,7 +74,7 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
             result = await flow.async_configure(
                 step["flow_id"],
                 {
-                    "host": "192.168.1.20",
+                    "cloud": True, "api_key": "test", "user_id": "test",
                     "url": "webcal://p12-caldav.icloud.com/published/2/example",
                 },
             )
@@ -125,8 +98,7 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
             download.side_effect = None
             await entry.runtime_data.async_refresh()
             self.assertEqual(states.get("sensor.swa_wall_status").state, "synced")
-            publish.assert_awaited_once()
-            self.assertEqual(publish.await_args.args[0]["legs"][0]["fn"], "2048")
+            publish.assert_awaited_once_with(["SWA2048"])
         self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))
 
     async def test_cloud_manual(self):

@@ -12,11 +12,10 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from . import DOMAIN
-from .cloud import Cloud, active
+from .cloud import Cloud, WallError, active
 from .feed import parse_calendar
 from .schedule import Leg
 from .source import demo, download
-from .wall import MAX_LEGS, Mini, WallError, payload
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,7 +24,6 @@ _LOGGER = logging.getLogger(__name__)
 class Snapshot:
     legs: list[Leg]
     status: str
-    message: str
 
 
 async def read_calendar(hass, url, now):
@@ -48,14 +46,11 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
             always_update=False,
         )
         data = entry.data
-        self.wall = (
-            Mini(async_get_clientsession(hass), data["host"], data["key"])
-            if data.get("host")
+        self.cloud = (
+            Cloud(async_get_clientsession(hass), data, entry.entry_id)
+            if data.get("cloud")
             else None
         )
-        self.cloud = data.get("cloud", False)
-        if self.cloud:
-            self.wall = Cloud(async_get_clientsession(hass), data, entry.entry_id)
         self._cache = []
         self._last_codes = None
         self._cloud_status = "paused"
@@ -81,22 +76,16 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
         async with self._lock:
             if not enabled:
                 try:
-                    if self.cloud:
-                        await self.wall.sync([])
-                    else:
-                        await self.wall.publish(
-                            payload([], dt_util.now()), self.config_entry.data.get("last")
-                        )
+                    await self.cloud.sync([])
                 except WallError as exc:
                     # Always allow the owner to stop future writes.
                     self._save(broadcast=False)
                     self.async_set_updated_data(
-                        Snapshot(self.data.legs, "clear_failed", self.data.message)
+                        Snapshot(self.data.legs, "clear_failed")
                     )
                     raise HomeAssistantError(
                         f"Broadcast stopped. Check the Mini for saved trips ({exc})."
                     ) from None
-                self._save(last=None)
             self._save(broadcast=enabled)
             self._next_poll = self._next_check = 0
         await self.async_refresh()
@@ -113,19 +102,18 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
                 except ValueError:
                     # Do not publish stale or empty data. Keep the switch usable
                     # even if HA restarted during an iCloud outage.
-                    return Snapshot([], "calendar_error", "")
+                    return Snapshot([], "calendar_error")
                 self._next_poll = monotonic() + (60 if self.cloud else 600)
             return await self._sync(now)
 
     async def _sync(self, now: datetime) -> Snapshot:
-        desired = payload(self._cache, now)
-        status = "paused" if self.wall else "preview"
+        status = "paused" if self.cloud else "preview"
         if self.cloud and self.broadcasting:
             data = self.config_entry.data
             codes = active(self._cache if data.get("url") else [], now, data.get("manual"))
             if codes != self._last_codes or monotonic() >= self._next_check:
                 try:
-                    self._cloud_status = await self.wall.sync(codes)
+                    self._cloud_status = await self.cloud.sync(codes)
                 except WallError as exc:
                     self._last_codes = None
                     self._cloud_status = str(exc)
@@ -133,20 +121,7 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
                     self._last_codes = codes
                     self._next_check = monotonic() + data.get("recheck", 600)
             status = self._cloud_status
-        elif self.wall and self.broadcasting:
-            status = "synced"
-            previous = self.config_entry.data.get("last")
-            if desired != previous or monotonic() >= self._next_check:
-                try:
-                    await self.wall.publish(desired, previous)
-                except WallError as exc:
-                    status = str(exc)
-                else:
-                    self._next_check = monotonic() + 600
-                    if desired != previous:
-                        self._save(last=desired)
         return Snapshot(
-            [leg for leg in self._cache if leg.arrival > now][:MAX_LEGS],
+            [leg for leg in self._cache if leg.arrival > now][:20],
             status,
-            desired["message"],
         )

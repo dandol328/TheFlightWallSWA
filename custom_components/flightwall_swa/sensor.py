@@ -13,7 +13,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class ScheduleSensor(CoordinatorEntity, SensorEntity):
     _attr_name = "SWA schedule"
     _attr_icon = "mdi:airplane-clock"
-    _unrecorded_attributes = frozenset({"legs", "active_message"})
+    _unrecorded_attributes = frozenset({"legs"})
 
     def __init__(self, coordinator):
         super().__init__(coordinator)
@@ -35,7 +35,6 @@ class ScheduleSensor(CoordinatorEntity, SensorEntity):
             "source": "icloud"
             if self.coordinator.config_entry.data.get("url")
             else "demo",
-            "active_message": data.message,
             "legs": [
                 {
                     "flight": f"SWA{leg.number}",
