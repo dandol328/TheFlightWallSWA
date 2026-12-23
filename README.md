@@ -2,9 +2,28 @@
 
 Home Assistant reads a shared Southwest iCloud duty calendar and tracks current flights on a factory FlightWall Mini using the paired app’s cloud API. An offline preview is also available.
 
+## Install through Home Assistant Marketplace
+
+**Marketplace requires a public GitHub repository.** While this repository is private, use the [manual ZIP installation](#manual-zip-installation) below. Connecting GitHub does not remove this requirement.
+
+1. Sign in to Home Assistant as an administrator and open **Settings → Marketplace**. Review the community content warning if prompted.
+2. Select **Add from link** in the upper right. Connect GitHub if prompted.
+3. Paste `https://github.com/dandol328/TheFlightWallSWA` into **GitHub link** and select **Add**. If asked for a type, choose **Integration** and select **Add** again.
+4. Open **Flight Wall SWA**, select **Install**, review the version and confirm **Install**.
+5. Restart Home Assistant if prompted. If setup does not open automatically, go to **Settings → Devices & services → Add integration** and search for **Flight Wall SWA**.
+6. Continue with [Factory Mini quick start](#factory-mini-quick-start) or [try the offline preview](#offline-preview).
+
+See the [Home Assistant Marketplace guide](https://www.home-assistant.io/integrations/marketplace/#custom-repositories) for GitHub connection and update instructions.
+
+## Manual ZIP installation
+
+1. Sign in to GitHub with access to this repository. On the **main** branch, select **Code → Download ZIP** and extract the archive.
+2. Copy the entire `custom_components/flightwall_swa` folder into Home Assistant’s `/config/custom_components/` directory. Verify that `/config/custom_components/flightwall_swa/manifest.json` exists.
+3. Restart Home Assistant and open **Settings → Devices & services → Add integration → Flight Wall SWA**.
+
 ## Factory Mini quick start
 
-1. Install the integration as described below. Choose **Use factory FlightWall cloud** in setup or Reconfigure. Turn off **SWA broadcast** before changing settings. No firmware changes are needed.
+1. Choose **Use factory FlightWall cloud** in setup or Reconfigure. Turn off **SWA broadcast** before changing settings. No firmware changes are needed.
 2. Enter your public iCloud duty calendar link or keep the saved one. With no calendar, the schedule sensor previews sample data but the cloud client only sends manual flights.
 3. Enter the paired app’s `x-api-key` and `x-user-id` from a successful `GET /v3/configuration` request. Keep these private. HA stores credentials in its config entry. Protect backups and never commit exports. Setup checks access with a read. Blank credentials reuse saved values during reconfiguration.
 4. Turn on `switch.swa_broadcast`. Add an Entities card with that switch, `sensor.swa_wall_status`, and `text.swa_manual_flight`. Enter `SWA1792`, `WN1792` or `1792` and submit. Clear the field to release that slot. Other airlines should use operating callsigns. HA submits the identifier directly and does not verify that an aircraft is airborne.
@@ -25,12 +44,10 @@ data:
 - **Minimum seconds between FlightWall requests** spaces calls by 1–30 seconds (default 2). **Unchanged list recheck** controls background reads from 60 to 3600 seconds (default 600). Changes trigger a fresh read and a revision-checked PATCH only when necessary. A 429 pauses retries for at least 60 seconds using numeric Retry-After or a five-minute fallback.
 - `synced` confirms cloud configuration only. `capacity` means some requests could not fit. `conflict` retries after a concurrent edit. `rate_limited` waits for cooldown. For `cloud_auth` refresh the paired credentials. Check the app for `cloud_error`, `cloud_schema` or `save_unconfirmed`. The unofficial API may change. The calendar URL and duty text stay out of FlightWall requests.
 
-## Try it in Home Assistant
+## Offline preview
 
-1. Download this branch with **Code → Download ZIP** and unzip it. Copy the entire `custom_components/flightwall_swa` folder into your HA configuration directory. Check that the manifest is at `/config/custom_components/flightwall_swa/manifest.json`.
-2. Restart Home Assistant. Open **Settings → Devices & services → Add integration → Flight Wall SWA**. Allow time for HA to install the calendar libraries.
-3. Leave the connection fields blank and submit. This runs the example with no network requests to a Mini or iCloud. It repeats daily at the printed CST/MST times, so the demo works outside December. Finished legs drop out.
-4. Open **Developer tools → States** and find `sensor.swa_schedule`. To see the next five legs on your dashboard, add a **Manual** card and paste [dashboard.yaml](docs/dashboard.yaml). Adjust entity IDs if Home Assistant added suffixes.
+1. Leave the connection fields blank and submit. This runs the example with no network requests to a Mini or iCloud. It repeats daily at the printed CST/MST times, so the demo works outside December. Finished legs drop out.
+2. Open **Developer tools → States** and find `sensor.swa_schedule`. To see the next five legs on your dashboard, add a **Manual** card and paste [dashboard.yaml](docs/dashboard.yaml). Adjust entity IDs if Home Assistant added suffixes.
 
 ### Connect iCloud
 
