@@ -1,4 +1,4 @@
-"""Set up a preview, or pair to a Mini running FreeBirdWall."""
+"""Set up a preview, or pair to a factory or FreeBirdWall Mini."""
 
 try:
     import probatio as vol
@@ -11,6 +11,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from . import DOMAIN
+from .cloud import Cloud
 from .coordinator import read_calendar
 from .source import feed_url
 from .wall import Mini, WallError, wall_address
@@ -54,6 +55,22 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
                     host = wall_address(host)
                 except ValueError:
                     errors["host"] = "address"
+            if user_input.get("cloud"):
+                key = user_input.get("api_key", "").strip() or existing.get("api_key")
+                user = user_input.get("user_id", "").strip() or existing.get("user_id")
+                if host or not key or not user:
+                    errors["base"] = "credentials"
+                if not errors:
+                    self.data = dict(url=url, host="", broadcast=False, cloud=True,
+                                     api_key=key, user_id=user, interval=user_input.get("interval", 2),
+                                     recheck=user_input.get("recheck", 600),
+                                     manual=existing.get("manual", ""))
+                    try:
+                        await Cloud(async_get_clientsession(self.hass), self.data, "setup").request()
+                    except WallError as exc:
+                        errors["base"] = str(exc)
+                    else:
+                        return self._finish()
             if not errors:
                 self.data = {"url": url, "host": host, "broadcast": False}
                 if not host:
@@ -68,7 +85,19 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
                     errors["base"] = str(exc)
                 else:
                     return await self.async_step_pair()
-        fields = {vol.Optional("url"): SECRET, vol.Optional("host"): str}
+        fields = {
+            vol.Optional("url"): SECRET,
+            vol.Optional("cloud", default=existing.get("cloud", False)): bool,
+            vol.Optional("api_key"): SECRET,
+            vol.Optional("user_id"): SECRET,
+            vol.Required("interval", default=existing.get("interval", 2)): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=30)
+            ),
+            vol.Required("recheck", default=existing.get("recheck", 600)): vol.All(
+                vol.Coerce(int), vol.Range(min=60, max=3600)
+            ),
+            vol.Optional("host"): str,
+        }
         if self.old:
             fields[vol.Optional("demo", default=False)] = bool
             fields[vol.Optional("pair_again", default=False)] = bool

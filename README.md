@@ -1,10 +1,31 @@
 # Flight Wall SWA
 
-Home Assistant reads a Southwest pilot duty calendar from iCloud, splits each duty into legs, and sends the schedule over your LAN to a FlightWall Mini running **FreeBirdWall**. No FlightWall account, Plus subscription, or mobile app is used by this integration.
+Home Assistant reads a shared Southwest iCloud duty calendar and tracks current flights on a factory FlightWall Mini using the paired app’s cloud API. Local FreeBirdWall control and an offline preview remain available.
 
-**Try the Home Assistant preview before making hardware changes.** The factory Mini firmware has no documented local schedule endpoint that I could verify. The [AxisNimble example](https://github.com/AxisNimble/TheFlightWall_OSS) drives a different DIY panel. Do not flash that project to a prebuilt Mini.
+## Factory Mini quick start
 
-## What the display shows
+1. Install the integration as described below. Choose **Use factory FlightWall cloud** in setup or Reconfigure. Turn off **SWA broadcast** before changing settings. Leave the LAN address empty. No firmware changes are needed.
+2. Enter your public iCloud duty calendar link or keep the saved one. With no calendar, the schedule sensor previews sample data but the cloud client only sends manual flights.
+3. Enter the paired app’s `x-api-key` and `x-user-id` from a successful `GET /v3/configuration` request. Keep these private. HA stores credentials in its config entry. Protect backups and never commit exports. Setup checks access with a read. Blank credentials reuse saved values during reconfiguration.
+4. Turn on `switch.swa_broadcast`. Add an Entities card with that switch, `sensor.swa_wall_status`, and `text.swa_manual_flight`. Enter `SWA1792`, `WN1792` or `1792` and submit. Clear the field to release that slot. Other airlines should use operating callsigns. HA submits the identifier directly and does not verify that an aircraft is airborne.
+5. To set the same field in an automation, use
+
+```yaml
+action: text.set_value
+target:
+  entity_id: text.swa_manual_flight
+data:
+  value: "SWA1792"
+```
+
+### Cloud behavior
+
+- Schedule updates are polling based. HA checks iCloud and evaluates active legs approximately every minute. A leg is active from scheduled departure until scheduled arrival, regardless of delays. Updates to the manual field trigger an immediate refresh. Manual tracking persists across restarts until cleared. Calendar failures suspend changes until recovery.
+- Five unique slots are available. App entries stay first, then the manual field, then active legs in departure order. Matching callsigns share a slot. HA removes only rows identified as its own. Turn off broadcasting before uninstalling to clean up managed rows. Verify in the app if clearing fails.
+- **Minimum seconds between FlightWall requests** spaces calls by 1–30 seconds (default 2). **Unchanged list recheck** controls background reads from 60 to 3600 seconds (default 600). Changes trigger a fresh read and a revision-checked PATCH only when necessary. A 429 pauses retries for at least 60 seconds using numeric Retry-After or a five-minute fallback.
+- `synced` confirms cloud configuration only. `capacity` means some requests could not fit. `conflict` retries after a concurrent edit. `rate_limited` waits for cooldown. For `cloud_auth` refresh the paired credentials. Check the app for `cloud_error`, `cloud_schema` or `save_unconfirmed`. The unofficial API may change. The calendar URL and duty text stay out of FlightWall requests.
+
+## FreeBirdWall display examples
 
 These are simulated active screens produced by the FreeBirdWall 128 × 64 renderer using the example duty. The real device also cycles through flight status and upcoming legs.
 
@@ -18,14 +39,14 @@ Departure and arrival are **scheduled local times**. For example, HOU 22:30 CST 
 
 1. Download this branch with **Code → Download ZIP** and unzip it. Copy the entire `custom_components/flightwall_swa` folder into your HA configuration directory. Check that the manifest is at `/config/custom_components/flightwall_swa/manifest.json`.
 2. Restart Home Assistant. Open **Settings → Devices & services → Add integration → Flight Wall SWA**. Allow time for HA to install the calendar libraries.
-3. Leave both fields blank and submit. This runs the example with no network requests to a Mini or iCloud. It repeats daily at the printed CST/MST times, so the demo works outside December. Finished legs drop out.
+3. Leave the connection fields blank and submit. This runs the example with no network requests to a Mini or iCloud. It repeats daily at the printed CST/MST times, so the demo works outside December. Finished legs drop out.
 4. Open **Developer tools → States** and find `sensor.swa_schedule`. To see the next five legs on your dashboard, add a **Manual** card and paste [dashboard.yaml](docs/dashboard.yaml). Adjust entity IDs if Home Assistant added suffixes.
 
 ### Connect iCloud
 
-Open the integration's **⋮ → Reconfigure** menu and enter your public iCloud Calendar link. Use a dedicated duty calendar. Supported links look like `webcal://pXX-caldav.icloud.com/published/2/…` or the HTTPS equivalent. Leave the Mini address blank for preview only. You can return to the demo in Reconfigure.
+Open the integration's **⋮ → Reconfigure** menu and enter your public iCloud Calendar link. Use a dedicated duty calendar. Supported links look like `webcal://pXX-caldav.icloud.com/published/2/…` or the HTTPS equivalent. Leave cloud off and the Mini address blank for preview only. You can return to the demo in Reconfigure.
 
-Anyone with a public calendar URL can read it. Enter the URL only in HA. Protect your HA configuration, backups and history. HA stores the link, any local pairing key and the last schedule it sent. This integration sends only the display schedule and Sync settings to the Mini. The firmware may independently contact live flight data providers.
+Anyone with a public calendar URL can read it. Enter the URL only in HA. Protect your HA configuration, backups and history. HA stores the link, any local pairing key and the last schedule it sent. Local mode sends the display schedule and Sync settings to the Mini. The firmware may independently contact live flight data providers.
 
 The event summary and description can contain several legs, like this example.
 
@@ -40,11 +61,11 @@ Duty 7:50 Block 5:25 Credit 6.20
 
 - Each row needs a flight number (optionally prefixed with WN or SWA), two three-letter airport codes, and both 24-hour times with US zone abbreviations. Printed offsets control the calculation. A date heading without a year uses the nearest year to the calendar event. With no heading, the event start date is used. Set HA's home time zone correctly for UTC events.
 - List legs in duty order. The parser handles overnight arrivals, rolled departure dates, folded lines and nonbreaking spaces. It ignores credit totals and events marked cancelled. All matching rows are treated as operating SWA legs. Unrecognized formats are skipped. Check the preview after a roster format change.
-- HA checks iCloud every ten minutes over HTTPS. It reads up to 5 MiB, expands recurrences, and considers events from seven days back to 60 days ahead. A valid calendar with no matching legs clears the managed schedule. A failed download or invalid calendar leaves the Mini untouched.
+- Preview and local modes check iCloud every ten minutes over HTTPS. It reads up to 5 MiB, expands recurrences, and considers events from seven days back to 60 days ahead. A valid calendar with no matching legs clears the managed schedule. A failed download or invalid calendar leaves the Mini untouched.
 
 ## Choose the display path
 
-**Keep factory firmware.** Use the HA preview alone, or evaluate [FlightWall Plus Sync on the website](https://docs.theflightwall.com/plus/sync/import#calendar-url). The latter accepts a calendar URL directly, requires a subscription, and [device linking](https://docs.theflightwall.com/plus/sync/link-displays) requires prior app pairing and may require approval in the app. Plus imports the original feed with its own parser. HA does not control that path.
+**Keep factory firmware.** Follow the factory Mini quick start above.
 
 **Have HA control the Mini locally.** This requires [FreeBirdWall](https://github.com/MrSco/freebirdwall#install-it), independent third-party firmware. Its installer requires an already Wi-Fi-configured Mini, opening the case and connecting a USB data cable. That can affect warranty or damage the device. Review the project's compatibility checks, backup and recovery instructions first. Stop if the installer rejects the board. This integration cannot check the hardware revision or flash a device.
 
@@ -73,7 +94,7 @@ HA evaluates the schedule once a minute, stores up to 20 legs on the wall and re
 
 ## Verification
 
-Tested in Home Assistant Core 2026.12.3 with simulated iCloud downloads, a local HTTP server and the [FreeBirdWall source at 0ee96ab](https://github.com/MrSco/freebirdwall/tree/0ee96ab0643649ca4859ac32ee22480857dd7d15/runtime/firmware). Hardware and a live iCloud link still need verification. The C harness exercises the actual schedule parser, storage format and message renderer. No firmware or credentials are bundled.
+The original local integration was tested in Home Assistant Core 2026.12.3 with simulated iCloud downloads, a local HTTP server and the [FreeBirdWall source at 0ee96ab](https://github.com/MrSco/freebirdwall/tree/0ee96ab0643649ca4859ac32ee22480857dd7d15/runtime/firmware). Hardware and a live iCloud link still need verification. The C harness exercises the actual schedule parser, storage format and message renderer. No firmware or credentials are bundled.
 
 ```sh
 # In a Python 3.14.2+ virtual environment

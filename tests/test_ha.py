@@ -128,3 +128,25 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
             publish.assert_awaited_once()
             self.assertEqual(publish.await_args.args[0]["legs"][0]["fn"], "2048")
         self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))
+
+    async def test_cloud_manual(self):
+        flow = self.hass.config_entries.flow
+        with patch("custom_components.flightwall_swa.cloud.Cloud.request", return_value=("r", [])):
+            step = await flow.async_init(DOMAIN, context={"source": "user"})
+            result = await flow.async_configure(step["flow_id"], {
+                "cloud": True, "api_key": "test", "user_id": "test", "interval": 3, "recheck": 300
+            })
+            await self.hass.async_block_till_done()
+        self.assertEqual(result["type"], "create_entry")
+        with patch("custom_components.flightwall_swa.cloud.Cloud.sync", return_value="synced") as sync:
+            await self.hass.services.async_call(
+                "switch", "turn_on", {"entity_id": "switch.swa_broadcast"}, blocking=True
+            )
+            sync.assert_awaited_once_with([])
+            for value, expected in [("WN854", ["SWA854"]), ("", [])]:
+                await self.hass.services.async_call(
+                    "text", "set_value", {"entity_id": "text.swa_manual_flight", "value": value},
+                    blocking=True,
+                )
+                sync.assert_awaited_with(expected)
+        self.assertTrue(await self.hass.config_entries.async_unload(result["result"].entry_id))

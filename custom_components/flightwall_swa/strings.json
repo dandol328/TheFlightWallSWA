@@ -3,21 +3,29 @@
   "config": {
     "step": {
       "user": {
-        "description": "For a local preview, leave both fields blank. A Mini needs FreeBirdWall firmware for direct control. Stock firmware cannot pair here. Broadcasting starts off.",
+        "description": "For a factory Mini select cloud and leave LAN address empty. Without a calendar only manual flights are sent. Leave all connections blank to preview. Broadcast starts off.",
         "data": {
           "url": "Public iCloud calendar link",
           "host": "FreeBirdWall Mini LAN IPv4 address",
           "demo": "Replace the saved calendar with the example duty",
-          "pair_again": "Request a new pairing code"
+          "pair_again": "Request a new pairing code",
+          "cloud": "Use factory FlightWall cloud",
+          "api_key": "FlightWall x-api-key",
+          "user_id": "FlightWall x-user-id",
+          "interval": "Minimum seconds between FlightWall requests (1–30)",
+          "recheck": "Unchanged list recheck in seconds (60–3600)"
         },
         "data_description": {
           "url": "Paste a webcal:// or https:// iCloud link. Leave blank to keep your current source or start with the example.",
-          "host": "Use a reserved private IP, e.g. 192.168.1.42. Leave blank for preview only. Pair only on a trusted network. The Mini uses unencrypted HTTP."
+          "host": "Only for FreeBirdWall on a trusted LAN. Uses HTTP.",
+          "api_key": "Use paired configuration headers. Leave both credentials blank to reuse saved values."
         }
       },
       "pair": {
         "description": "Enter the six digits shown on the Mini within two minutes. Restart setup if the code expires. Enabling SWA broadcast later will manage the Sync schedule and message. Existing manual trips or messages will block writes.",
-        "data": {"code": "Pairing code"}
+        "data": {
+          "code": "Pairing code"
+        }
       }
     },
     "error": {
@@ -25,7 +33,13 @@
       "calendar": "Unable to read this calendar. Check the iCloud public sharing link.",
       "address": "Enter a private IPv4 address without http://, port or path.",
       "wall_error": "Unable to reach FreeBirdWall. Check the address and firmware.",
-      "pair_again": "Check the code. If it expired, restart pairing."
+      "pair_again": "Check the code. If it expired, restart pairing.",
+      "credentials": "Enter both cloud credentials and leave the LAN address blank.",
+      "cloud_auth": "Check the paired API credentials.",
+      "cloud_schema": "Unexpected configuration format.",
+      "cloud_error": "Unable to read FlightWall configuration.",
+      "rate_limited": "Rate limited. Try later.",
+      "conflict": "Configuration changed. Try again."
     },
     "abort": {
       "turn_off": "Turn off SWA broadcast before reconfiguring.",

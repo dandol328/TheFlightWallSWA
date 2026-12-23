@@ -3,7 +3,7 @@
 from homeassistant.const import Platform
 
 DOMAIN = "flightwall_swa"
-PLATFORMS = [Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.TEXT]
 
 
 async def async_setup_entry(hass, entry):

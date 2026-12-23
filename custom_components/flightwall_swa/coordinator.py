@@ -12,6 +12,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from . import DOMAIN
+from .cloud import Cloud, active
 from .feed import parse_calendar
 from .schedule import Leg
 from .source import demo, download
@@ -52,7 +53,12 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
             if data.get("host")
             else None
         )
+        self.cloud = data.get("cloud", False)
+        if self.cloud:
+            self.wall = Cloud(async_get_clientsession(hass), data, entry.entry_id)
         self._cache = []
+        self._last_codes = None
+        self._cloud_status = "paused"
         self._next_poll = self._next_check = 0
         self._lock = asyncio.Lock()
 
@@ -66,13 +72,21 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
             entry, data={**entry.data, **updates}
         )
 
+    async def set_manual(self, code):
+        async with self._lock:
+            self._save(manual=code)
+        await self.async_refresh()
+
     async def set_broadcast(self, enabled):
         async with self._lock:
             if not enabled:
                 try:
-                    await self.wall.publish(
-                        payload([], dt_util.now()), self.config_entry.data.get("last")
-                    )
+                    if self.cloud:
+                        await self.wall.sync([])
+                    else:
+                        await self.wall.publish(
+                            payload([], dt_util.now()), self.config_entry.data.get("last")
+                        )
                 except WallError as exc:
                     # Always allow the owner to stop future writes.
                     self._save(broadcast=False)
@@ -100,13 +114,26 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
                     # Do not publish stale or empty data. Keep the switch usable
                     # even if HA restarted during an iCloud outage.
                     return Snapshot([], "calendar_error", "")
-                self._next_poll = monotonic() + 600
+                self._next_poll = monotonic() + (60 if self.cloud else 600)
             return await self._sync(now)
 
     async def _sync(self, now: datetime) -> Snapshot:
         desired = payload(self._cache, now)
         status = "paused" if self.wall else "preview"
-        if self.wall and self.broadcasting:
+        if self.cloud and self.broadcasting:
+            data = self.config_entry.data
+            codes = active(self._cache if data.get("url") else [], now, data.get("manual"))
+            if codes != self._last_codes or monotonic() >= self._next_check:
+                try:
+                    self._cloud_status = await self.wall.sync(codes)
+                except WallError as exc:
+                    self._last_codes = None
+                    self._cloud_status = str(exc)
+                else:
+                    self._last_codes = codes
+                    self._next_check = monotonic() + data.get("recheck", 600)
+            status = self._cloud_status
+        elif self.wall and self.broadcasting:
             status = "synced"
             previous = self.config_entry.data.get("last")
             if desired != previous or monotonic() >= self._next_check:
