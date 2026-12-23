@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from custom_components.flightwall_swa.cloud import Cloud, WallError, active, edit_manual, normalize
+from custom_components.flightwall_swa.cloud import Cloud, WallError, active, calendar_window, edit_manual, normalize
 
 
 class Tracking(unittest.IsolatedAsyncioTestCase):
@@ -16,13 +16,54 @@ class Tracking(unittest.IsolatedAsyncioTestCase):
         hour = timedelta(hours=1)
         legs = [SimpleNamespace(departure=now+i*hour, arrival=now+(i+1)*hour,
                                 number=str(100+i)) for i in (-1, 0, 1)]
-        self.assertEqual(active(legs, now, "SWA200"), ["SWA200", "SWA100"])
-        self.assertEqual(active(legs, now, "SWA100"), ["SWA100"])
+        self.assertEqual(active(legs, now, "SWA200", 0), ["SWA200", "SWA100"])
+        self.assertEqual(active(legs, now, "SWA100", 0), ["SWA100"])
         self.assertEqual(normalize(" wn 854 "), "SWA854")
         self.assertEqual(normalize("1792"), "SWA1792")
         self.assertEqual(normalize(""), "")
         with self.assertRaises(ValueError):
             normalize("bad/url")
+
+    def test_drop_boundaries(self):
+        arrival = datetime.fromisoformat("2026-12-23T23:59Z")
+        legs = [SimpleNamespace(departure=arrival-timedelta(hours=1), arrival=arrival, number="802")]
+        for minutes in (5, 15, 30):
+            end = arrival + timedelta(minutes=minutes)
+            self.assertEqual(active(legs, end-timedelta(seconds=1), "", minutes), ["SWA802"])
+            self.assertEqual(active(legs, end, "", minutes), [])
+
+    async def test_drop_setting_and_cloud_removal(self):
+        client = self.client
+        external = dict(id="app", flight_number="UAL123", post_landing_seconds=900)
+        rows = [external.copy()]
+        async def request(method="GET", **kw):
+            if method == "PATCH":
+                rows[:] = kw["json"]["operations"][0]["value"]
+            return "rev", rows.copy()
+
+        client.request = AsyncMock(side_effect=request)
+        self.assertEqual(client.drop_minutes, 30)
+        for minutes in (30, 5, 15):
+            client.drop_minutes = minutes
+            await client.sync(["SWA854"])
+            self.assertEqual(rows[0], external)
+            self.assertEqual(rows[1]["post_landing_seconds"], minutes*60)
+            self.assertEqual(rows[1]["id"], client.identity("SWA854"))
+        rows.pop()
+        client.confirmed = {"SWA854"}
+        client.request.reset_mock()
+        await client.sync(["SWA854"])
+        client.request.assert_awaited_once_with()
+        self.assertEqual(client.dropped, {"SWA854"})
+
+    def test_delayed_flight_waits_for_cloud(self):
+        now = datetime.fromisoformat("2026-12-23T12:00Z")
+        leg = SimpleNamespace(departure=now-timedelta(hours=3),
+                              arrival=now-timedelta(hours=1), number="854")
+        confirmed = {"SWA854": leg.departure.isoformat()}
+        self.assertEqual(calendar_window([leg], now, 5, confirmed), confirmed)
+        self.assertEqual(calendar_window([], now, 5, confirmed), {})
+        self.assertEqual(calendar_window([leg], now, 5, {"SWA854": "yesterday"}), {})
 
     def test_list_edits(self):
         manual = edit_manual("SWA854", "+WN1792")

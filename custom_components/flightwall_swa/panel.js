@@ -27,6 +27,7 @@ class FlightWallSwa extends HTMLElement {
       #settingsButton{margin-left:auto;background:#ffffff20;border:1px solid #ffffff50}
         #settings{display:block;margin:0}
         label{display:block;margin:12px 0;font-weight:500}
+        select{width:100%;margin-top:5px;padding:11px;border:1px solid var(--divider-color,#ddd);border-radius:10px;background:var(--primary-background-color,#f4f6fa);color:inherit;font:inherit}
         label input{display:block;margin-top:5px;font-weight:400}
         label input[type=checkbox]{display:inline;width:auto;vertical-align:middle;min-height:0;margin:0 6px 0 0}
         fieldset{margin:0;padding:0;border:0;min-width:0}
@@ -60,6 +61,15 @@ class FlightWallSwa extends HTMLElement {
               <p id="keyState"></p>
               <label>API key · x-api-key<input id="key" type="password" autocomplete="new-password" placeholder="Enter API key"></label>
               <label>User ID · x-user-id<input id="user" type="password" autocomplete="new-password" placeholder="Enter user ID"></label>
+              <h2>Flight tracking</h2>
+              <label>Drop flight after landing
+                <select id="drop">
+                  <option value="5">5 minutes</option>
+                  <option value="15">15 minutes</option>
+                  <option value="30">30 minutes</option>
+                </select>
+              </label>
+              <p>Applies to manual and calendar flights managed by Home Assistant. FlightWall times removal from landing. App-added flights keep their own settings.</p>
               <h2>Request limits</h2>
               <div class="rates">
                 <label>Request gap (sec)<input required id="interval" type="number" min="1" max="30"></label>
@@ -99,6 +109,7 @@ class FlightWallSwa extends HTMLElement {
     q("#settingsButton").textContent = open ? "Close settings" : "⚙ Settings";
     if (open) {
       const attr = this.ha.states[this.ids.status]?.attributes;
+      q("#drop").value = String(attr?.drop_minutes ?? this.config.drop_minutes ?? 30);
       q("#interval").value = attr?.interval ?? this.config.interval ?? 2;
       q("#recheck").value = attr?.recheck ?? this.config.recheck ?? 600;
     }
@@ -111,6 +122,7 @@ class FlightWallSwa extends HTMLElement {
       type:"flightwall_swa/settings", entry_id:this.config.entry_id,
       url:q("#calendar").value.trim(), disconnect:q("#disconnect").checked,
       api_key:q("#key").value.trim(), user_id:q("#user").value.trim(),
+      drop_minutes:Number(q("#drop").value),
       interval:Number(q("#interval").value), recheck:Number(q("#recheck").value)
     };
     message.className = "";
@@ -196,8 +208,9 @@ class FlightWallSwa extends HTMLElement {
     const linked = schedule?.source === "icloud" || status?.state === "calendar_error";
     q("#disconnectRow").hidden = !linked;
     q("#linkState").textContent = linked ? "Leave blank to keep the saved calendar." : "Paste a public iCloud link to sync flights.";
-    q("#keyState").textContent = this.on ? "Turn off broadcast to replace credentials. Calendar and rate settings are editable now." :
-      this.ids.broadcast ? "Leave either field blank to keep its saved value." : "Enter both credentials to enable manual and calendar tracking.";
+    const saved = status?.attributes.credentials_saved ?? !!this.ids.broadcast;
+    q("#keyState").textContent = this.on ? "Credentials saved. Turn off broadcast to replace them." :
+      saved ? "Credentials saved. Leave fields blank to keep them." : "Enter both credentials to enable manual and calendar tracking.";
     q("#key").disabled = q("#user").disabled = this.on;
     if (this.on) q("#key").value = q("#user").value = "";
     const toggle = q("#toggle");
@@ -233,7 +246,7 @@ class FlightWallSwa extends HTMLElement {
     q("#manual").textContent = !ready ? "Manual controls unavailable" : manual.length ? "" : "Add flights without changing your calendar.";
     for (const code of manual) {
       const other = rows?.some(r=>r.flight===code && !r.managed) || calendar.includes(code);
-      this.row("#manual",code,other ? "Also tracked by another source" : "Saved until removed",
+      this.row("#manual",code,other ? "Also tracked by another source" : "Drop " + (status?.attributes.drop_minutes ?? 30) + " min after landing",
         () => this.send("text","set_value","manual","-"+code));
     }
     q("#source").textContent = schedule?.source === "demo" ? "Demo" : schedule?.source === "icloud" ? "iCloud" : "";

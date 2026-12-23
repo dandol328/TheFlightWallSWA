@@ -10,6 +10,7 @@
           "cloud": "Use factory FlightWall cloud",
           "api_key": "FlightWall x-api-key",
           "user_id": "FlightWall x-user-id",
+          "drop_minutes": "Drop flight after landing",
           "interval": "Minimum seconds between FlightWall requests (1–30)",
           "recheck": "Unchanged list recheck in seconds (60–3600)"
         },

@@ -141,7 +141,7 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
         await self.hass.async_block_till_done()
         entry = result["result"]
         coordinator = entry.runtime_data
-        msg = dict(interval=4, recheck=180, api_key="test", user_id="test",
+        msg = dict(interval=4, recheck=180, drop_minutes=15, api_key="test", user_id="test",
                    url="webcal://p12-caldav.icloud.com/published/2/example", disconnect=False)
         with (
             patch("custom_components.flightwall_swa.cloud.Cloud.request", return_value=("r", [])),
@@ -155,6 +155,8 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
         coordinator = entry.runtime_data
         with patch("custom_components.flightwall_swa.coordinator.read_calendar", return_value=[]):
             await coordinator.set_manual("+854")
+        self.assertEqual(coordinator.cloud.drop_minutes, 15)
+        self.assertEqual(coordinator.cloud.headers, {"x-api-key": "test", "x-user-id": "test"})
         original = dict(entry.data)
         from custom_components.flightwall_swa.cloud import WallError
         with self.assertRaisesRegex(WallError, "calendar"):
@@ -164,4 +166,6 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry.data["manual"], "SWA854")
         self.assertEqual(entry.data["url"], "")
         self.assertEqual(entry.data["api_key"], "test")
+        self.assertEqual(entry.data["user_id"], "test")
+        self.assertEqual(entry.data["drop_minutes"], 15)
         self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))

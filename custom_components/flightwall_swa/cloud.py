@@ -2,7 +2,7 @@
 
 import asyncio
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from time import monotonic
 from uuid import NAMESPACE_URL, uuid5
 
@@ -11,6 +11,7 @@ from aiohttp import ClientError, ClientTimeout
 
 URL = "https://api.theflightwall.com/v3/configuration"
 LIMIT = 5
+DROP_MINUTES = (5, 15, 30)
 
 
 class WallError(Exception):
@@ -53,12 +54,25 @@ def edit_manual(current, value):
     return ",".join(manual_list(value))
 
 
-def active(legs, now, manual):
-    codes = manual_list(manual)
+def calendar_window(legs, now, minutes, confirmed=None):
+    """Key each occurrence separately so tomorrow's flight can be tracked."""
+    result = {}
+    confirmed = confirmed or {}
+    delay = timedelta(minutes=minutes)
     for leg in sorted(legs, key=lambda leg: leg.departure):
-        if leg.departure <= now < leg.arrival:
-            codes.append(normalize(leg.number))
-    return list(dict.fromkeys(codes))
+        code = normalize(leg.number)
+        occurrence = leg.departure.isoformat()
+        # Scheduled arrival is not proof of landing. Once acknowledged, let
+        # FlightWall time removal even if the aircraft is running late.
+        if leg.departure <= now and (
+            now < leg.arrival + delay or confirmed.get(code) == occurrence
+        ):
+            result[code] = occurrence
+    return result
+
+
+def active(legs, now, manual, minutes=30):
+    return list(dict.fromkeys([*manual_list(manual), *calendar_window(legs, now, minutes)]))
 
 
 class Cloud:
@@ -70,6 +84,9 @@ class Cloud:
         self.next_request = self.retry = 0
         self.lock = asyncio.Lock()
         self.tracked = None
+        self.drop_minutes = data.get("drop_minutes", 30)
+        self.confirmed = set()
+        self.dropped = set()
 
     def identity(self, code):
         return str(uuid5(NAMESPACE_URL, f"flightwall_swa/{self.owner}/{code}"))
@@ -129,19 +146,20 @@ class Cloud:
         if len(keep) > LIMIT:
             raise WallError("capacity")
         present = {row["flight_number"].upper() for row in keep}
+        self.dropped = self.confirmed.difference(present, owned)
         status = "synced"
         for code in codes:
-            if code in present:
+            if code in present or code in self.dropped:
                 continue
             if len(keep) == LIMIT:
                 status = "capacity"
                 break
             present.add(code)
-            keep.append(owned.get(code) or {
+            row = owned.get(code) or {
                 "flight_number": code, "id": self.identity(code),
                 "created_at": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-                "post_landing_seconds": 1800,
-            })
+            }
+            keep.append({**row, "post_landing_seconds": self.drop_minutes * 60})
         if sorted(rows, key=lambda r: r["id"]) != sorted(keep, key=lambda r: r["id"]):
             _, saved = await self.request(
                 "PATCH", headers={"If-Match": f'"{rev}"'},
@@ -151,6 +169,9 @@ class Cloud:
             if {(r["id"], r["flight_number"]) for r in saved} != {
                 (r["id"], r["flight_number"]) for r in keep
             }:
+                raise WallError("save_unconfirmed")
+            if any(row.get("post_landing_seconds") != self.drop_minutes * 60
+                   for row in saved if row["id"] == self.identity(row["flight_number"])):
                 raise WallError("save_unconfirmed")
             self.tracked = self.describe(saved)
         return status

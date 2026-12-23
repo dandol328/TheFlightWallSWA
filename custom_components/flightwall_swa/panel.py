@@ -14,7 +14,7 @@ from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.helpers import entity_registry as er
 
 from . import DOMAIN
-from .cloud import WallError
+from .cloud import DROP_MINUTES, WallError
 
 URL = "/flightwall_swa_static/panel.js"
 
@@ -38,9 +38,10 @@ async def register(hass, entry):
     await async_register_panel(
         hass, frontend_url_path="flight-wall-swa", webcomponent_name="flight-wall-swa",
         sidebar_title="Flight Wall", sidebar_icon="mdi:airplane",
-        module_url=URL + "?v=0.4.0",
+        module_url=URL + "?v=0.5.0",
         config={
             "entities": entities, "entry_id": entry.entry_id,
+            "drop_minutes": entry.data.get("drop_minutes", 30),
             "interval": entry.data.get("interval", 2),
             "recheck": entry.data.get("recheck", 600),
         },
@@ -50,6 +51,7 @@ async def register(hass, entry):
 @websocket_api.websocket_command({
     vol.Required("type"): "flightwall_swa/settings",
     vol.Required("entry_id"): str,
+    vol.Optional("drop_minutes"): vol.In(DROP_MINUTES),
     vol.Required("interval"): vol.All(int, vol.Range(min=1, max=30)),
     vol.Required("recheck"): vol.All(int, vol.Range(min=60, max=3600)),
     vol.Optional("url", default=""): str,

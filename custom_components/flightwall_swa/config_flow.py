@@ -11,7 +11,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from . import DOMAIN
-from .cloud import Cloud, WallError
+from .cloud import Cloud, DROP_MINUTES, WallError
 from .coordinator import read_calendar
 from .source import feed_url
 
@@ -48,16 +48,17 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
                     await read_calendar(self.hass, url, dt_util.now())
                 except ValueError:
                     errors["url"] = "calendar"
+            common = dict(existing, url=url, broadcast=False,
+                          interval=user_input.get("interval", existing.get("interval", 2)),
+                          recheck=user_input.get("recheck", existing.get("recheck", 600)),
+                          drop_minutes=int(user_input.get("drop_minutes", existing.get("drop_minutes", 30))))
             if user_input.get("cloud"):
                 key = user_input.get("api_key", "").strip() or existing.get("api_key")
                 user = user_input.get("user_id", "").strip() or existing.get("user_id")
                 if not key or not user:
                     errors["base"] = "credentials"
                 if not errors:
-                    self.data = dict(url=url, broadcast=False, cloud=True,
-                                     api_key=key, user_id=user, interval=user_input.get("interval", 2),
-                                     recheck=user_input.get("recheck", 600),
-                                     manual=existing.get("manual", ""))
+                    self.data = dict(common, cloud=True, api_key=key, user_id=user)
                     try:
                         await Cloud(async_get_clientsession(self.hass), self.data, "setup").request()
                     except WallError as exc:
@@ -65,13 +66,16 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
                     else:
                         return self._finish()
             elif not errors:
-                self.data = {"url": url, "broadcast": False}
+                self.data = dict(common, cloud=False)
                 return self._finish()
         fields = {
             vol.Optional("url"): SECRET,
             vol.Optional("cloud", default=existing.get("cloud", False)): bool,
             vol.Optional("api_key"): SECRET,
             vol.Optional("user_id"): SECRET,
+            vol.Required("drop_minutes", default=str(existing.get("drop_minutes", 30))): vol.In(
+                {str(n): f"{n} minutes" for n in DROP_MINUTES}
+            ),
             vol.Required("interval", default=existing.get("interval", 2)): vol.All(
                 vol.Coerce(int), vol.Range(min=1, max=30)
             ),

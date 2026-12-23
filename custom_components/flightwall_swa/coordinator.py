@@ -12,7 +12,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from . import DOMAIN
-from .cloud import Cloud, WallError, active, edit_manual
+from .cloud import Cloud, WallError, calendar_window, edit_manual, manual_list
 from .feed import parse_calendar
 from .schedule import Leg
 from .source import demo, download, feed_url
@@ -74,6 +74,7 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
         """Validate replacements before updating the entry. Serialize with sync."""
         async with self._lock:
             updates = {"interval": msg["interval"], "recheck": msg["recheck"]}
+            updates["drop_minutes"] = msg.get("drop_minutes", self.config_entry.data.get("drop_minutes", 30))
             key, user = msg["api_key"].strip(), msg["user_id"].strip()
             link = msg["url"].strip()
             reload_needed = False
@@ -105,6 +106,7 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
                 self.cloud = client
             if self.cloud:
                 self.cloud.interval = updates["interval"]
+                self.cloud.drop_minutes = updates["drop_minutes"]
             if link:
                 self._cache = legs
                 self._next_poll = monotonic() + (60 if self.cloud else 600)
@@ -135,7 +137,7 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
                     raise HomeAssistantError(
                         f"Broadcast stopped. Check the Mini for saved trips ({exc})."
                     ) from None
-            self._save(broadcast=enabled)
+            self._save(broadcast=enabled, confirmed={})
             self._next_poll = self._next_check = 0
         await self.async_refresh()
 
@@ -158,17 +160,42 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
     async def _sync(self, now: datetime) -> Snapshot:
         status = "paused" if self.cloud else "preview"
         data = self.config_entry.data
-        calendar = active(self._cache, now, "") if data.get("url") else []
+        minutes = data.get("drop_minutes", 30)
+        window = (calendar_window(self._cache, now, minutes, data.get("confirmed"))
+                  if data.get("url") else {})
+        finished = {k: v for k, v in data.get("finished", {}).items() if window.get(k) == v}
+        calendar = [code for code in window if code not in finished]
+        manual = manual_list(data.get("manual"))
         if self.cloud and self.broadcasting:
-            codes = active(self._cache if data.get("url") else [], now, data.get("manual"))
+            codes = list(dict.fromkeys(manual + calendar))
             if codes != self._last_codes or monotonic() >= self._next_check:
+                # A successful cloud read can reveal an automatic landing removal.
+                # Do not resurrect it on a poll or after HA restarts.
+                self.cloud.confirmed = {
+                    k for k, v in data.get("confirmed", {}).items()
+                    if k in manual or (k in window and window[k] == v)
+                }
                 try:
                     self._cloud_status = await self.cloud.sync(codes)
                 except WallError as exc:
                     self._last_codes = None
                     self._cloud_status = str(exc)
                 else:
-                    self._last_codes = codes
+                    if self.cloud.tracked is not None:
+                        for code in self.cloud.dropped:
+                            if code in manual:
+                                manual.remove(code)
+                            if code in calendar:
+                                finished[code] = window[code]
+                                calendar.remove(code)
+                        confirmed = {
+                            code: window.get(code, "") for code, owned in self.cloud.tracked
+                            if owned
+                        }
+                        changes = dict(confirmed=confirmed, finished=finished, manual=",".join(manual))
+                        if any(data.get(k) != v for k, v in changes.items()):
+                            self._save(**changes)
+                    self._last_codes = list(dict.fromkeys(manual + calendar))
                     self._next_check = monotonic() + data.get("recheck", 600)
             status = self._cloud_status
         return Snapshot(
@@ -176,5 +203,5 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
             status,
             self.cloud.tracked if self.cloud else None,
             tuple(calendar),
-            data.get("manual", ""),
+            ",".join(manual),
         )
