@@ -62,11 +62,18 @@ def parse_calendar(raw: bytes, now: datetime) -> list[Leg]:
     """Return unique legs in departure order, including the last week of flights."""
     if now.utcoffset() is None:
         raise ValueError("Expected an aware Home Assistant time")
-    begin = now - timedelta(days=7)
-    end = now + timedelta(days=60)
+    return parse_range(raw, now - timedelta(days=7), now + timedelta(days=60))
+
+
+def parse_range(raw: bytes, begin: datetime, end: datetime) -> list[Leg]:
+    """Expand the requested date range, including duties that span midnight."""
     legs: set[Leg] = set()
     try:
-        for event, anchor, offset in _occurrences(raw, begin, end):
+        # A duty may start on a previous date, or be dated a day ahead
+        # in the calendar's time zone. Filter the individual legs below.
+        for event, anchor, offset in _occurrences(
+            raw, begin - timedelta(days=7), end + timedelta(days=1)
+        ):
             description = str(event.get("DESCRIPTION", ""))
             summary = str(event.get("SUMMARY", ""))
             # Avoid replaying a title leg repeated in the body as an overnight
@@ -82,7 +89,7 @@ def parse_calendar(raw: bytes, now: datetime) -> list[Leg]:
                         departure=leg.departure + offset,
                         arrival=leg.arrival + offset,
                     )
-                if leg.arrival >= begin and leg.departure < end:
+                if leg.arrival > begin and leg.departure < end:
                     legs.add(leg)
     except (ValueError, LookupError, TypeError, AttributeError, OverflowError):
         # Parser messages can contain a private calendar entry. Keep them out

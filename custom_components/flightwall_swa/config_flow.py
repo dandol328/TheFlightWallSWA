@@ -35,6 +35,7 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input=None):
         existing = self.old.data if self.old else {}
+        sync_calendar = (user_input or {}).get("sync_calendar", existing.get("sync_calendar", False))
         errors = {}
         if user_input is not None:
             url = user_input.get("url", "").strip()
@@ -49,6 +50,7 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
                 except ValueError:
                     errors["url"] = "calendar"
             common = dict(existing, url=url, broadcast=False,
+                          sync_calendar=sync_calendar,
                           interval=user_input.get("interval", existing.get("interval", 2)),
                           recheck=user_input.get("recheck", existing.get("recheck", 600)),
                           drop_minutes=int(user_input.get("drop_minutes", existing.get("drop_minutes", 30))))
@@ -70,6 +72,7 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
                 return self._finish()
         fields = {
             vol.Optional("url"): SECRET,
+            vol.Optional("sync_calendar", default=sync_calendar): bool,
             vol.Optional("cloud", default=existing.get("cloud", False)): bool,
             vol.Optional("api_key"): SECRET,
             vol.Optional("user_id"): SECRET,

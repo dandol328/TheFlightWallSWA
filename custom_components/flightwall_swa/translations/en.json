@@ -6,6 +6,7 @@
         "description": "Enable cloud to control your Mini or leave it off for preview. Without a calendar only manual flights are sent. Broadcast starts off.",
         "data": {
           "url": "Public iCloud calendar link",
+          "sync_calendar": "Show flights in Home Assistant Calendar",
           "demo": "Replace the saved calendar with the example duty",
           "cloud": "Use factory FlightWall cloud",
           "api_key": "FlightWall x-api-key",
@@ -16,6 +17,7 @@
         },
         "data_description": {
           "url": "Paste a webcal:// or https:// iCloud link. Leave blank to keep your current source or start with the example.",
+          "sync_calendar": "Show every dated flight leg from iCloud, even when broadcasting is off. Demo and manual flights are excluded.",
           "api_key": "Use paired configuration headers. Leave both credentials blank to reuse saved values."
         }
       }

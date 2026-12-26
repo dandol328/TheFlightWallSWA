@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from time import monotonic
 
@@ -27,13 +27,16 @@ class Snapshot:
     tracked: tuple[tuple[str, bool], ...] | None = None
     calendar: tuple[str, ...] = ()
     manual: str = ""
+    # Changes outside the 20-leg preview must also notify HA calendar listeners.
+    calendar_source: bytes | None = field(default=None, repr=False)
 
 
-async def read_calendar(hass, url, now):
+async def read_calendar(hass, url, now) -> tuple[list[Leg], bytes]:
     """Keep URL and event details out of errors and avoid blocking the event loop."""
     try:
         raw = await download(async_get_clientsession(hass), url)
-        return await hass.async_add_executor_job(parse_calendar, raw, now)
+        legs = await hass.async_add_executor_job(parse_calendar, raw, now)
+        return legs, raw
     except ValueError:
         raise ValueError("Could not read the iCloud calendar") from None
 
@@ -54,6 +57,8 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
             if data.get("cloud")
             else None
         )
+        self.sync_calendar = data.get("sync_calendar", False)
+        self._calendar_source = None
         self._cache = []
         self._last_codes = None
         self._cloud_status = "paused"
@@ -77,7 +82,8 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
             updates["drop_minutes"] = msg.get("drop_minutes", self.config_entry.data.get("drop_minutes", 30))
             key, user = msg["api_key"].strip(), msg["user_id"].strip()
             link = msg["url"].strip()
-            reload_needed = False
+            updates["sync_calendar"] = msg.get("sync_calendar", self.sync_calendar)
+            reload_needed = updates["sync_calendar"] != self.sync_calendar
             if link and msg["disconnect"]:
                 raise WallError("calendar_choice")
             if key or user:
@@ -92,11 +98,11 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
                 updates.update(cloud=True, api_key=key, user_id=user)
                 client = Cloud(async_get_clientsession(self.hass), updates, self.config_entry.entry_id)
                 await client.request()
-                reload_needed = self.cloud is None
+                reload_needed |= self.cloud is None
             if link:
                 try:
                     updates["url"] = feed_url(link)
-                    legs = await read_calendar(self.hass, updates["url"], dt_util.now())
+                    legs, raw = await read_calendar(self.hass, updates["url"], dt_util.now())
                 except ValueError:
                     raise WallError("calendar") from None
             elif msg["disconnect"]:
@@ -109,8 +115,10 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
                 self.cloud.drop_minutes = updates["drop_minutes"]
             if link:
                 self._cache = legs
+                self._calendar_source = raw if self.sync_calendar else None
                 self._next_poll = monotonic() + (60 if self.cloud else 600)
             if msg["disconnect"]:
+                self._calendar_source = None
                 self._next_poll = 0
             self._next_check = 0
         if not reload_needed:
@@ -132,7 +140,7 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
                     # Always allow the owner to stop future writes.
                     self._save(broadcast=False)
                     self.async_set_updated_data(
-                        Snapshot(self.data.legs, "clear_failed", self.cloud.tracked)
+                        replace(self.data, status="clear_failed", tracked=self.cloud.tracked)
                     )
                     raise HomeAssistantError(
                         f"Broadcast stopped. Check the Mini for saved trips ({exc})."
@@ -149,7 +157,8 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
                 self._cache = demo(now)
             elif monotonic() >= self._next_poll:
                 try:
-                    self._cache = await read_calendar(self.hass, url, now)
+                    self._cache, raw = await read_calendar(self.hass, url, now)
+                    self._calendar_source = raw if self.sync_calendar else None
                 except ValueError:
                     # Do not publish stale or empty data. Keep the switch usable
                     # even if HA restarted during an iCloud outage.
@@ -204,4 +213,5 @@ class ScheduleCoordinator(DataUpdateCoordinator[Snapshot]):
             self.cloud.tracked if self.cloud else None,
             tuple(calendar),
             ",".join(manual),
+            self._calendar_source,
         )

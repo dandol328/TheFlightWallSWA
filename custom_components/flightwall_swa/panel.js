@@ -56,6 +56,8 @@ class FlightWallSwa extends HTMLElement {
               <h2>Shared calendar</h2>
               <p id="linkState"></p>
               <label>iCloud calendar link<input id="calendar" type="password" autocomplete="new-password" placeholder="webcal:// or https://"></label>
+              <label><input type="checkbox" id="syncCalendar" aria-describedby="syncCalendarHelp">Show flights in Home Assistant Calendar</label>
+              <p id="syncCalendarHelp">Show every dated flight leg from iCloud, even when broadcasting is off. Demo and manual flights are excluded.</p>
               <label id="disconnectRow"><input type="checkbox" id="disconnect">Disconnect calendar and keep manual flights</label>
               <h2>FlightWall API</h2>
               <p id="keyState"></p>
@@ -109,6 +111,7 @@ class FlightWallSwa extends HTMLElement {
     q("#settingsButton").textContent = open ? "Close settings" : "⚙ Settings";
     if (open) {
       const attr = this.ha.states[this.ids.status]?.attributes;
+      q("#syncCalendar").checked = attr?.sync_calendar ?? this.config.sync_calendar ?? false;
       q("#drop").value = String(attr?.drop_minutes ?? this.config.drop_minutes ?? 30);
       q("#interval").value = attr?.interval ?? this.config.interval ?? 2;
       q("#recheck").value = attr?.recheck ?? this.config.recheck ?? 600;
@@ -121,6 +124,7 @@ class FlightWallSwa extends HTMLElement {
     const payload = {
       type:"flightwall_swa/settings", entry_id:this.config.entry_id,
       url:q("#calendar").value.trim(), disconnect:q("#disconnect").checked,
+      sync_calendar:q("#syncCalendar").checked,
       api_key:q("#key").value.trim(), user_id:q("#user").value.trim(),
       drop_minutes:Number(q("#drop").value),
       interval:Number(q("#interval").value), recheck:Number(q("#recheck").value)
