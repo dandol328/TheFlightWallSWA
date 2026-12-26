@@ -30,6 +30,8 @@ class FlightWallSwa extends HTMLElement {
         select{width:100%;margin-top:5px;padding:11px;border:1px solid var(--divider-color,#ddd);border-radius:10px;background:var(--primary-background-color,#f4f6fa);color:inherit;font:inherit}
         label input{display:block;margin-top:5px;font-weight:400}
         label input[type=checkbox]{display:inline;width:auto;vertical-align:middle;min-height:0;margin:0 6px 0 0}
+        #settings input.has-saved-value::placeholder{color:var(--secondary-text-color,#768291);opacity:.8}
+        #settings input.has-saved-value:disabled{opacity:1}
         fieldset{margin:0;padding:0;border:0;min-width:0}
         #settings h2:not(:first-child){margin-top:18px;padding-top:14px;border-top:1px solid var(--divider-color,#ddd)}
         #feedback{margin-top:10px;color:var(--primary-text-color)}
@@ -84,6 +86,16 @@ class FlightWallSwa extends HTMLElement {
         </article></div>
       </main>`;
     this.q = s => root.querySelector(s);
+    // A placeholder never becomes an input value, even when the form is saved.
+    this.savedField = (id, saved, mask) => {
+      const input = this.q(id);
+      input.classList.toggle("has-saved-value", saved);
+      input.placeholder = saved ? mask : input.dataset.prompt;
+    };
+    for (const id of ["#calendar", "#key", "#user"]) {
+      const input = this.q(id);
+      input.dataset.prompt = input.placeholder;
+    }
     this.q("#settingsButton").onclick = () => this.settings(this.q("#preferences").hidden);
     this.q("#cancel").onclick = () => this.settings(false);
     this.q("#disconnect").onchange = e => {
@@ -209,12 +221,20 @@ class FlightWallSwa extends HTMLElement {
     q("#settingsButton").hidden = !this.ha.user?.is_admin;
     if (q("#settingsButton").hidden && !q("#preferences").hidden) this.settings(false);
     q("#settingsButton").disabled = q("fieldset").disabled = !!this.busy;
-    const linked = schedule?.source === "icloud" || status?.state === "calendar_error";
+    const attr = status?.attributes;
+    const linked = attr?.calendar_saved ?? (schedule?.source === "icloud" || status?.state === "calendar_error");
+    const credentialsSaved = attr?.credentials_saved ?? !!this.ids.broadcast;
+    const keySaved = attr?.api_key_saved ?? credentialsSaved;
+    const userSaved = attr?.user_id_saved ?? credentialsSaved;
+    this.savedField("#calendar", linked, "webcal://…icloud.com/********");
+    this.savedField("#key", keySaved, "********");
+    this.savedField("#user", userSaved, "********");
     q("#disconnectRow").hidden = !linked;
-    q("#linkState").textContent = linked ? "Leave blank to keep the saved calendar." : "Paste a public iCloud link to sync flights.";
-    const saved = status?.attributes.credentials_saved ?? !!this.ids.broadcast;
+    q("#linkState").textContent = linked ? "Calendar link saved. Leave blank to keep it." : "Paste a public iCloud link to sync flights.";
     q("#keyState").textContent = this.on ? "Credentials saved. Turn off broadcast to replace them." :
-      saved ? "Credentials saved. Leave fields blank to keep them." : "Enter both credentials to enable manual and calendar tracking.";
+      keySaved && userSaved ? "Credentials saved. Leave fields blank to keep them." :
+      keySaved ? "API key saved. Enter your user ID." :
+      userSaved ? "User ID saved. Enter your API key." : "Enter both credentials to enable manual and calendar tracking.";
     q("#key").disabled = q("#user").disabled = this.on;
     if (this.on) q("#key").value = q("#user").value = "";
     const toggle = q("#toggle");

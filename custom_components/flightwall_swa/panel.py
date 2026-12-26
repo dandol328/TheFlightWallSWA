@@ -38,7 +38,7 @@ async def register(hass, entry):
     await async_register_panel(
         hass, frontend_url_path="flight-wall-swa", webcomponent_name="flight-wall-swa",
         sidebar_title="Flight Wall", sidebar_icon="mdi:airplane",
-        module_url=URL + "?v=0.6.0",
+        module_url=URL + "?v=0.6.1",
         config={
             "entities": entities, "entry_id": entry.entry_id,
             "sync_calendar": entry.data.get("sync_calendar", False),

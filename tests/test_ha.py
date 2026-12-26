@@ -137,6 +137,55 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                 sync.assert_awaited_with(expected)
         self.assertTrue(await self.hass.config_entries.async_unload(result["result"].entry_id))
 
+    async def test_saved_indicators(self):
+        """Saved-state hints must never contain or replace credentials."""
+        flow = self.hass.config_entries.flow
+        step = await flow.async_init(DOMAIN, context={"source": "user"})
+        fields = ("url", "api_key", "user_id")
+        for name in fields:
+            self.assertNotIn("suffix", step["data_schema"].schema[name].config)
+        values = {
+            "url": "https://p12-caldav.icloud.com/published/2/private-feed-token",
+            "api_key": "fake-secret-key",
+            "user_id": "fake-secret-id",
+        }
+        self.enterContext(
+            patch(
+                "custom_components.flightwall_swa.cloud.Cloud.request",
+                return_value=("r", []),
+            )
+        )
+        self.enterContext(
+            patch(
+                "custom_components.flightwall_swa.coordinator.download",
+                return_value=b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n",
+            )
+        )
+        result = await flow.async_configure(step["flow_id"], {**values, "cloud": True})
+        self.assertEqual(result["type"], "create_entry")
+        entry = result["result"]
+        await self.hass.async_block_till_done()
+        attrs = self.hass.states.get("sensor.swa_wall_status").attributes
+        for name in ("calendar_saved", "api_key_saved", "user_id_saved"):
+            self.assertIs(attrs[name], True)
+
+        step = await flow.async_init(
+            DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id}
+        )
+        schema = step["data_schema"].schema
+        for name in fields:
+            self.assertEqual(schema[name].config["suffix"], "Saved")
+            self.assertEqual(schema[name].config["type"], "password")
+            self.assertNotIn(values[name].split("/")[-1], str(attrs))
+            self.assertNotIn(values[name].split("/")[-1], str(schema))
+        self.assertFalse(set(fields) & set(step["data_schema"]({})))
+        result = await flow.async_configure(step["flow_id"], {"interval": 4})
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        await self.hass.async_block_till_done()
+        for name in fields:
+            self.assertEqual(entry.data[name], values[name])
+        self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))
+
     async def test_sidebar_settings(self):
         flow = self.hass.config_entries.flow
         step = await flow.async_init(DOMAIN, context={"source": "user"})
@@ -181,6 +230,10 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
         await coordinator.update_settings(dict(msg, api_key="", user_id="", url="", disconnect=True))
         self.assertEqual(entry.data["manual"], "SWA854")
         self.assertEqual(entry.data["url"], "")
+        attrs = self.hass.states.get("sensor.swa_wall_status").attributes
+        self.assertIs(attrs["calendar_saved"], False)
+        self.assertIs(attrs["api_key_saved"], True)
+        self.assertIs(attrs["user_id_saved"], True)
         self.assertEqual(entry.data["api_key"], "test")
         self.assertEqual(entry.data["user_id"], "test")
         self.assertEqual(entry.data["drop_minutes"], 15)

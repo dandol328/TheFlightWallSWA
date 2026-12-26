@@ -9,5 +9,5 @@
   "requirements": ["icalendar==6.3.1", "recurring-ical-events==3.10.3"],
   "single_config_entry": true,
   "after_dependencies": ["frontend"],
-  "version": "0.6.0"
+  "version": "0.6.1"
 }
