@@ -65,6 +65,7 @@ class StatusSensor(CoordinatorEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         data = self.coordinator.data
+        settings = self.coordinator.config_entry.data
         return {
             "tracked": None if data.tracked is None else [
                 {"flight": code, "managed": managed} for code, managed in data.tracked
@@ -72,9 +73,11 @@ class StatusSensor(CoordinatorEntity, SensorEntity):
             "active_calendar": list(data.calendar),
             "capacity": 5,
             "sync_calendar": self.coordinator.sync_calendar,
-            "drop_minutes": self.coordinator.config_entry.data.get("drop_minutes", 30),
-            "credentials_saved": bool(self.coordinator.config_entry.data.get("api_key")
-                                      and self.coordinator.config_entry.data.get("user_id")),
-            "interval": self.coordinator.config_entry.data.get("interval", 2),
-            "recheck": self.coordinator.config_entry.data.get("recheck", 600),
+            "drop_minutes": settings.get("drop_minutes", 30),
+            "calendar_saved": bool(settings.get("url")),
+            "api_key_saved": bool(settings.get("api_key")),
+            "user_id_saved": bool(settings.get("user_id")),
+            "credentials_saved": bool(settings.get("api_key") and settings.get("user_id")),
+            "interval": settings.get("interval", 2),
+            "recheck": settings.get("recheck", 600),
         }

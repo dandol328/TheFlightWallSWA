@@ -11,13 +11,19 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from . import DOMAIN
-from .cloud import Cloud, DROP_MINUTES, WallError
+from .cloud import DROP_MINUTES, Cloud, WallError
 from .coordinator import read_calendar
 from .source import feed_url
 
-SECRET = selector.TextSelector(
-    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
-)
+
+def _secret_field(saved: bool) -> selector.TextSelector:
+    """Show a status suffix without filling in a secret or a dummy value."""
+    config = selector.TextSelectorConfig(
+        type=selector.TextSelectorType.PASSWORD, autocomplete="new-password"
+    )
+    if saved:
+        config["suffix"] = "Saved"
+    return selector.TextSelector(config)
 
 
 class Flow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -71,11 +77,11 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
                 self.data = dict(common, cloud=False)
                 return self._finish()
         fields = {
-            vol.Optional("url"): SECRET,
+            vol.Optional("url"): _secret_field(bool(existing.get("url"))),
             vol.Optional("sync_calendar", default=sync_calendar): bool,
             vol.Optional("cloud", default=existing.get("cloud", False)): bool,
-            vol.Optional("api_key"): SECRET,
-            vol.Optional("user_id"): SECRET,
+            vol.Optional("api_key"): _secret_field(bool(existing.get("api_key"))),
+            vol.Optional("user_id"): _secret_field(bool(existing.get("user_id"))),
             vol.Required("drop_minutes", default=str(existing.get("drop_minutes", 30))): vol.In(
                 {str(n): f"{n} minutes" for n in DROP_MINUTES}
             ),
