@@ -38,9 +38,10 @@ async def register(hass, entry):
     await async_register_panel(
         hass, frontend_url_path="flight-wall-swa", webcomponent_name="flight-wall-swa",
         sidebar_title="Flight Wall", sidebar_icon="mdi:airplane",
-        module_url=URL + "?v=0.5.0",
+        module_url=URL + "?v=0.6.0",
         config={
             "entities": entities, "entry_id": entry.entry_id,
+            "sync_calendar": entry.data.get("sync_calendar", False),
             "drop_minutes": entry.data.get("drop_minutes", 30),
             "interval": entry.data.get("interval", 2),
             "recheck": entry.data.get("recheck", 600),
@@ -56,6 +57,7 @@ async def register(hass, entry):
     vol.Required("recheck"): vol.All(int, vol.Range(min=60, max=3600)),
     vol.Optional("url", default=""): str,
     vol.Optional("disconnect", default=False): bool,
+    vol.Optional("sync_calendar"): bool,
     vol.Optional("api_key", default=""): str,
     vol.Optional("user_id", default=""): str,
 })

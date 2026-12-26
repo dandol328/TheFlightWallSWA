@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import yaml
 from homeassistant import bootstrap, config_entries, core, loader
@@ -29,13 +29,14 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
         await hass.async_start()
         self.addAsyncCleanup(hass.async_stop)
 
-    async def test_setup(self):
         for module in ("config_flow", "coordinator"):
             self.enterContext(
                 patch(
                     f"custom_components.flightwall_swa.{module}.async_get_clientsession"
                 )
             )
+
+    async def test_setup(self):
         flow = self.hass.config_entries.flow
         step = await flow.async_init(DOMAIN, context={"source": "user"})
         self.assertEqual(step["step_id"], "user")
@@ -47,6 +48,8 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(states.get("sensor.swa_wall_status").state, "preview")
         self.assertEqual(states.get("sensor.swa_schedule").attributes["source"], "demo")
         self.assertIsNone(states.get("switch.swa_broadcast"))
+        self.assertIsNone(states.get("calendar.swa_flights"))
+        self.assertFalse(entry.data["sync_calendar"])
 
         # Reconfigure using an iCloud feed, then simulate failure and recovery
         # after the user enables the switch. A failed read must never clear trips.
@@ -141,19 +144,32 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
         await self.hass.async_block_till_done()
         entry = result["result"]
         coordinator = entry.runtime_data
-        msg = dict(interval=4, recheck=180, drop_minutes=15, api_key="test", user_id="test",
-                   url="webcal://p12-caldav.icloud.com/published/2/example", disconnect=False)
+        msg = {
+            "interval": 4,
+            "recheck": 180,
+            "drop_minutes": 15,
+            "api_key": "test",
+            "user_id": "test",
+            "url": "webcal://p12-caldav.icloud.com/published/2/example",
+            "disconnect": False,
+        }
         with (
-            patch("custom_components.flightwall_swa.cloud.Cloud.request", return_value=("r", [])),
-            patch("custom_components.flightwall_swa.coordinator.read_calendar", return_value=[]),
+            patch(
+                "custom_components.flightwall_swa.cloud.Cloud.request",
+                return_value=("r", []),
+            ),
+            patch(
+                "custom_components.flightwall_swa.coordinator.read_calendar",
+                return_value=([], b""),
+            ),
         ):
             self.assertTrue(await coordinator.update_settings(msg))
         self.assertTrue(entry.data["url"].startswith("https://"))
-        with patch("custom_components.flightwall_swa.coordinator.read_calendar", return_value=[]):
+        with patch("custom_components.flightwall_swa.coordinator.read_calendar", return_value=([], b"")):
             await self.hass.config_entries.async_reload(entry.entry_id)
             await self.hass.async_block_till_done()
         coordinator = entry.runtime_data
-        with patch("custom_components.flightwall_swa.coordinator.read_calendar", return_value=[]):
+        with patch("custom_components.flightwall_swa.coordinator.read_calendar", return_value=([], b"")):
             await coordinator.set_manual("+854")
         self.assertEqual(coordinator.cloud.drop_minutes, 15)
         self.assertEqual(coordinator.cloud.headers, {"x-api-key": "test", "x-user-id": "test"})
@@ -169,3 +185,125 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry.data["user_id"], "test")
         self.assertEqual(entry.data["drop_minutes"], 15)
         self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))
+
+    async def test_flight_calendar(self):
+        """Opt in, query real HA events, refresh, disconnect, and opt back out."""
+        hass = self.hass
+        # Register HA's actual calendar services without binding a web server.
+        hass.config.components.add("http")
+        hass.http = MagicMock()
+        entity_id = "calendar.swa_flights"
+        flow = hass.config_entries.flow
+        now = datetime.fromisoformat("2026-12-22T05:00Z")
+        raw = (
+            b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//iCal//EN\r\n"
+            b"BEGIN:VEVENT\r\nUID:pilot\r\nDTSTART;VALUE=DATE:20261221\r\n"
+            b"RRULE:FREQ=DAILY;COUNT=30\r\n"
+            b"DESCRIPTION:802 MCI 18:05 CST SAT 20:05 CST\\n"
+            b"3779 SAT 20:45 CST HOU 21:45 CST\\n"
+            b"2048 HOU 22:30 CST ABQ 23:55 MST\r\nEND:VEVENT\r\n"
+            b"BEGIN:VEVENT\r\nUID:later\r\nDTSTART;VALUE=DATE:20270401\r\n"
+            b"SUMMARY:2048 HOU 22:30 CDT ABQ 23:55 MDT\r\nEND:VEVENT\r\n"
+            b"END:VCALENDAR\r\n"
+        )
+
+        async def events(start="2026-12-22T00:00Z", end="2027-04-03T00:00Z"):
+            result = await hass.services.async_call(
+                "calendar",
+                "get_events",
+                {
+                    "entity_id": entity_id,
+                    "start_date_time": start,
+                    "end_date_time": end,
+                },
+                blocking=True,
+                return_response=True,
+            )
+            return result[entity_id]["events"]
+
+        self.enterContext(patch("homeassistant.util.dt.now", return_value=now))
+        download = self.enterContext(
+            patch(
+                "custom_components.flightwall_swa.coordinator.download",
+                return_value=raw,
+            )
+        )
+        step = await flow.async_init(DOMAIN, context={"source": "user"})
+        result = await flow.async_configure(
+            step["flow_id"],
+            {
+                "sync_calendar": True,
+                "url": "webcal://p12-caldav.icloud.com/published/2/example",
+            },
+        )
+        await hass.async_block_till_done()
+        entry = result["result"]
+        state = hass.states.get(entity_id)
+        self.assertIsNotNone(state)
+        self.assertEqual(state.state, "on")
+        self.assertEqual(state.attributes["message"], "SWA2048 · HOU → ABQ")
+        self.assertIsNone(hass.states.get("switch.swa_broadcast"))
+        reads = download.await_count
+        flights = await events()
+        self.assertEqual(len(flights), 91)
+        self.assertEqual(flights[-1]["summary"], "SWA2048 · HOU → ABQ")
+        self.assertIn("23:55 MST", flights[2]["description"])
+        self.assertEqual(
+            datetime.fromisoformat(flights[2]["end"]),
+            datetime.fromisoformat("2026-12-22T06:55Z"),
+        )
+        self.assertEqual(
+            await events("2026-12-22T05:01Z", "2026-12-22T05:02Z"), flights[2:3]
+        )
+        self.assertEqual(await events("2026-12-22T02:05Z", "2026-12-22T02:45Z"), [])
+        self.assertEqual(download.await_count, reads)
+
+        coordinator = entry.runtime_data
+        download.side_effect = ValueError("simulated outage")
+        coordinator._next_poll = 0
+        await coordinator.async_refresh()
+        self.assertEqual(hass.states.get(entity_id).state, "unavailable")
+        download.side_effect = None
+        download.return_value = (
+            raw.replace(b"COUNT=30", b"COUNT=1")
+            .replace(b"UID:later", b"UID:later\r\nSTATUS:CANCELLED")
+            .replace(b"23:55 MST", b"23:59 MST")
+        )
+        coordinator._next_poll = 0
+        await coordinator.async_refresh()
+        changed = await events()
+        self.assertEqual(len(changed), 3)
+        self.assertIn("23:59 MST", changed[-1]["description"])
+
+        settings = {
+            "interval": 2,
+            "recheck": 600,
+            "url": "",
+            "api_key": "",
+            "user_id": "",
+            "disconnect": True,
+        }
+        self.assertFalse(await coordinator.update_settings(settings))
+        self.assertTrue(entry.data["sync_calendar"])
+        self.assertEqual(await events(), [])
+        self.assertEqual(hass.states.get(entity_id).state, "off")
+        self.assertTrue(
+            await coordinator.update_settings(
+                dict(settings, disconnect=False, sync_calendar=False)
+            )
+        )
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        self.assertIsNone(hass.states.get(entity_id))
+        self.assertTrue(
+            await entry.runtime_data.update_settings(
+                dict(settings, disconnect=False, sync_calendar=True)
+            )
+        )
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        self.assertTrue(
+            hass.states.get("sensor.swa_wall_status").attributes["sync_calendar"]
+        )
+        self.assertEqual(await events(), [])
+        self.assertTrue(await hass.config_entries.async_unload(entry.entry_id))

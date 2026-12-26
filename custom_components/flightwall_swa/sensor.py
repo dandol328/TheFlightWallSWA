@@ -71,6 +71,7 @@ class StatusSensor(CoordinatorEntity, SensorEntity):
             ],
             "active_calendar": list(data.calendar),
             "capacity": 5,
+            "sync_calendar": self.coordinator.sync_calendar,
             "drop_minutes": self.coordinator.config_entry.data.get("drop_minutes", 30),
             "credentials_saved": bool(self.coordinator.config_entry.data.get("api_key")
                                       and self.coordinator.config_entry.data.get("user_id")),

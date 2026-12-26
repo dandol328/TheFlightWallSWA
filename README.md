@@ -39,6 +39,15 @@ Open **Flight Wall → Settings** as a Home Assistant administrator. On phones, 
 - Adjust the minimum request gap and unchanged-list recheck in seconds. Select **Save settings**. Blank credential and link fields preserve their saved values. Stored secrets are never sent back to the form.
 - Select **Close settings** to see the schedule again. Manual additions and removals take effect independently of the settings form.
 
+### Show flights in Home Assistant Calendar
+
+This option is **off by default**, including after an upgrade. In **Flight Wall → Settings**, check **Show flights in Home Assistant Calendar** and select **Save settings**. After the integration reloads, open **Calendar** and select **SWA Flights**. The checkbox is also available in setup and Reconfigure.
+
+- Each dated iCloud leg appears as a separate event, such as **SWA2048 · HOU → ABQ**. Home Assistant displays the event in your selected time zone. The description keeps each airport’s local time and zone.
+- This read-only calendar mirrors the feed. Edits, cancellations and removals appear after the next successful refresh. Browsing other dates uses the latest download, including flights outside the 20-leg sidebar preview and the Mini’s five tracking slots.
+- No FlightWall credentials or broadcasting are required. Demo flights and manual flight numbers without scheduled times are excluded. The calendar becomes unavailable during an iCloud outage and empty if you disconnect the feed.
+- Use `calendar.swa_flights` in Home Assistant calendar triggers and `calendar.get_events` (the entity ID can vary). Uncheck the option to remove the calendar. This leaves iCloud and existing Home Assistant calendars untouched.
+
 ### Manage flights in the sidebar
 
 - Enter a number like `1792`, `WN1792` or `SWA1792` and select **Add flight**. For other airlines use an operating callsign. Repeat for additional flights without pausing calendar sync.
